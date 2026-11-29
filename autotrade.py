@@ -98,6 +98,31 @@ def telegram(text):
 
 
 TG_PEND = BASE / "data" / "autotrade" / "tg_pending.jsonl"
+TG_MAINT = BASE / "data" / "autotrade" / "tg_maint.json"
+
+
+def _maint_quiet(text, n=None):
+    """토스 서버 점검 실패 알림 — 주말(토 07:00~월 07:00)엔 하루 한 번만 보낸다. → 보낼 글(None 이면 안 보냄).
+    2026-11-29(일) 02~09시 토스 점검: 달력 조회가 'maintenance' 로 막혀 예약 작업 13개가 저마다 실패 알림을 보냈다(사용자 "허락해").
+    평일은 그대로 다 보낸다 — 장 시간에 걸린 점검은 놓친 매매가 있을 수 있다. 여기서 뭐가 틀어지면 원래 글을 그대로 보낸다."""
+    try:
+        n = n or now()
+        wd = n.weekday()
+        if not (wd == 6 or (wd == 5 and n.hour >= 7) or (wd == 0 and n.hour < 7)): return text
+        hit = bool(re.search(r'"code"\s*:\s*"maintenance"', text)) or "점검 중입니다" in text
+        with FileLock(str(TG_MAINT) + ".lock", wait=5):
+            try: st = json.loads(TG_MAINT.read_text(encoding="utf-8"))
+            except Exception: st = {}
+            # '반복 실패 /api/…' 는 점검이란 말이 없다 — 2시간 안에 점검 응답을 본 적이 있으면 같은 일로 본다
+            if not hit and not ("반복 실패 /api/" in text and time.time() - (st.get("last") or 0) < 7200): return text
+            day = n.strftime("%Y%m%d"); first = st.get("day") != day
+            st = {"day": day, "last": time.time() if hit else st.get("last"), "n": 1 if first else (st.get("n") or 0) + 1}
+            TG_MAINT.parent.mkdir(parents=True, exist_ok=True)
+            TG_MAINT.write_text(json.dumps(st), encoding="utf-8")
+        if first: return "🛠 <b>토스 서버 점검 중</b> — 점검 실패 알림 오늘은 이것만\n" + text[:120]
+        log("텔레그램 안 보냄(토스 점검 · 오늘 %d번째):" % st["n"], text.replace("\n", " | ")[:160]); return None
+    except Exception:
+        return text
 _TGC = []
 
 
@@ -117,6 +142,8 @@ def tg_send(tok, chat, text):
     """텔레그램 — 몇 번 다시 하고, 그래도 안 되면 파일에 쌓아 두었다가 다음 알림 때 같이 보낸다(10-06 매도 실패 알림도 같이 사라졌다)."""
     if not (tok and chat):
         log("텔레그램 미설정:", text.replace("\n", " | ")); return
+    text = _maint_quiet(text)                           # 주말 토스 점검 실패는 하루 한 번만(11-29)
+    if text is None: return
     msgs = []
     try:
         with FileLock(str(TG_PEND) + ".lock", wait=5):      # 꺼내면서 지운다 — 작업 두 개가 겹치면 서로의 대기열을 덮어썼다
