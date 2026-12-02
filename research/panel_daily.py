@@ -64,7 +64,8 @@ def fetch_csv():
     try:
         r = subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=str(BASE), capture_output=True, text=True, timeout=180, creationflags=0x08000000)
         if r.returncode != 0: log("git fetch 실패:", (r.stderr or "")[:150]); return
-        now = time.localtime(); ms = {time.strftime("%Y-%m", now), time.strftime("%Y-%m", time.localtime(time.time() - 35 * 86400))}
+        # 이번 달 + 지난달. 12-02: 예전 '35일 전'은 달 초(1~4일)에 두 달 전이 돼 지난달 사본을 안 받았다(12-01·02 에 10월·12월만 받음)
+        now = time.localtime(); ms = {time.strftime("%Y-%m", now), time.strftime("%Y-%m", time.localtime(time.mktime((now.tm_year, now.tm_mon, 1, 12, 0, 0, 0, 0, -1)) - 86400))}
         WORK.mkdir(parents=True, exist_ok=True)
         for m in sorted(ms):
             r = subprocess.run(["git", "show", "origin/main:data/%s.csv" % m], cwd=str(BASE), capture_output=True, timeout=120, creationflags=0x08000000)

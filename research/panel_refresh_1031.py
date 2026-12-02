@@ -81,7 +81,12 @@ def stage_raw():
                 if len(b) and b.date.max() > a.date.max(): log("  %s — 받아 둔 사본이 더 새로움(%s > %s)" % (Path(f).name, b.date.max(), a.date.max())); return b
             except Exception as ex: log("  사본 못 읽음 %s %r" % (g.name, ex))
         return a
-    csv = pd.concat([rd(f) for f in months], ignore_index=True)
+    # 12-02: 새 달 파일은 서버 작업본에 아직 없을 수 있다(누가 git pull 해야 생긴다) — 12-01·02 에 12월을 통째로 못 읽어 패널이 11-30 에 멈췄다.
+    #   panel_daily 가 받아 둔 사본(WORK/csv_YYYY-MM.csv)만 있는 달도 읽는다.
+    have_m = {Path(f).stem for f in months}
+    only = sorted(g for g in glob.glob(str(WORK / "csv_20??-??.csv")) if Path(g).stem[4:] not in have_m and Path(g).stem[4:] >= OLD_END[:4] + "-" + OLD_END[4:6])
+    if only: log("  작업본에 없는 달 — 받아 둔 사본으로 %s" % [Path(g).stem[4:] for g in only])
+    csv = pd.concat([rd(f) for f in months] + [pd.read_csv(g, dtype={"ticker": str, "date": str}) for g in only], ignore_index=True)
     csv = csv[csv.date > OLD_END].drop(columns=["market"], errors="ignore")
     for c in ("open", "high", "low"): csv[c] = pd.to_numeric(csv[c], errors="coerce").where(lambda s: s > 0)
     c = ro(DATA / "kosdaq.db"); qdb = pd.read_sql("SELECT date,ticker,name,open,high,low,close,volume,frgn,organ FROM daily WHERE date>?", c, params=(OLD_END,)); c.close()
