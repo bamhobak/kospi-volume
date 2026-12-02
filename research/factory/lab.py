@@ -63,6 +63,22 @@ def load_themes():
     return S[S.kind == "theme"][["gname", "ticker"]].drop_duplicates()
 
 
+def amt20_next(A):
+    """다음 거래일에 쓸 20일 평균 거래대금(억) 표 — [장후 낙폭] 큰 종목 판별용(2026-12-02 H0439 · nxt_shadow.big_set 이 읽는다).
+    재료 amt20 과 같은 정의(종가×거래량 20일 평균·15일↑)를 하루 안 밀고 = 패널 마지막 날까지. 마지막 날에 거래된 100억↑ 종목만 남긴다.
+    토스 일봉은 대체거래소 몫이 섞여 종목마다 1.0~1.9배 크게 나와 연구 기준(300억)과 안 맞는다 — 그래서 이 패널에서 뽑는다."""
+    days = np.sort(A.date.unique()); last = days[-1]
+    Z = A.loc[A.date >= days[-45], ["ticker", "date", "close", "volume"]].sort_values(["ticker", "date"])
+    amt = Z.close.astype("float64") * Z.volume.astype("float64")
+    r = amt.groupby(Z.ticker, sort=False).rolling(20, min_periods=15).mean().reset_index(level=0, drop=True)
+    e = Z.assign(a=r / 1e8).groupby("ticker", sort=False).tail(1)
+    e = e[(e.date == last) & (e.a >= 100) & e.ticker.str.endswith("0")]            # 우선주는 뺀다 — 연구(공장 유니버스)에서 큰 종목으로 센 적이 없다
+    f = C.BASE / "data" / "day" / "amt20_next.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    C.jsave(f, {"asof": str(last), "made": time.strftime("%Y-%m-%d %H:%M"), "amt20": {t: round(float(v), 1) for t, v in zip(e.ticker, e.a)}})
+    return str(last), len(e)
+
+
 def build_hist(force=False):
     src = C.BASE / "data" / "kr_scan.pkl"
     key = "%s_%d" % (VER, src.stat().st_mtime)
@@ -73,6 +89,8 @@ def build_hist(force=False):
     A = pd.read_pickle(src)
     A = A[A.date >= "20090101"][["ticker", "date", "open", "high", "low", "close", "volume", "pref", "marcap", "n5", "n10", "n20", "n40", "n60"]].copy()
     A[["ticker", "date", "open", "high", "low", "close"]].to_pickle(PXF)      # 손절·익절 청산 계산용 가격 길(2026-10-10)
+    try: C.log("다음 거래일 거래대금 표: %s 기준 100억↑ %d종목" % amt20_next(A))
+    except Exception as ex: C.log("다음 거래일 거래대금 표 실패:", repr(ex)[:200])
     X = FT.make(A, load_flows(), load_themes(), kospi=load_kospi())
     del A
     U = X[X.uni & (X.date >= REF[0])].drop(columns=["uni"]).reset_index(drop=True)

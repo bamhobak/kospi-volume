@@ -60,6 +60,22 @@ TEST_FLAG = OUT / "first_test_done"
 #   지정가 = min(매도 1호가, 19:50 가격 +0.5%, KRX 종가 -2.5%) 를 호가 단위로 내림 — 값이 튄 뒤 쫓아 사거나 되돌아온 걸 사지 않게
 LIVE_AH, LIVE_DAY, LIVE_K, LIVE_CAP, LIVE_ACCT, LIVE_MIN, LIVE_N = -2.5, 1.0, 0.10, 5_000_000, 30_000_000, 300_000, 40   # LIVE_ACCT 11-18 사용자 '3천만으로 시작'(5천만 계좌 실금액 첫 2주 — 체결이 연구와 맞으면 5천만으로, research/acct_day_5k_1118.py) · 그 앞:   # LIVE_ACCT 11-13 사용자 '실전할 때 5천만'(3천만 → 5천만, research/t6_cap_1113: 달 평균 +186→+232만·중앙 그대로·최악의 날 -124→-214만) — 실전 금액 모드(DAY_QTY None)에서만 쓰임
 
+# 12-02 사용자 "허락해"(H0439 · research/nxt_bigacct_1202.py): 20일 평균 거래대금(KRX·전 거래일까지) 300억↑ 종목만 종목당 상한 500만 → 1,000만.
+#   하룻밤 3천만·20달: +3,861만 → +4,343만(+12%) · 최악의 날 -124 → -129만 · 나쁜 날 5개 -492 → -524만. 큰 종목은 2천만을 넣어도 건당이 거의 안 깎이지만
+#   2천만 판은 최악의 날이 -169만이라 1천만까지만. 작은 종목은 500만에서 이미 충격에 다 깎여 그대로. 문턱(-2.5%)·하룻밤 한도(LIVE_ACCT)·10% 천장은 안 바꿨다.
+#   큰 종목 표 = 공장 밤 작업(lab.amt20_next)이 남기는 data/day/amt20_next.json. 없거나 10일 넘게 묵었으면 그날은 전부 500만(알림 한 번).
+LIVE_BIG_AMT, LIVE_BIG_CAP = 300.0, 10_000_000
+AMT20_F = BASE / "data" / "day" / "amt20_next.json"
+
+
+def big_set(d):
+    """오늘(d) 종목당 상한을 올려 줄 큰 종목 집합. 표가 없거나 기준일이 오늘 이후·10일 넘게 전이면 None."""
+    j = jload(AMT20_F) or {}
+    try: age = (dt.datetime.strptime(d, "%Y%m%d") - dt.datetime.strptime(str(j.get("asof")), "%Y%m%d")).days
+    except Exception: return None
+    if not (1 <= age <= 10): return None
+    return {t for t, v in (j.get("amt20") or {}).items() if v is not None and v >= LIVE_BIG_AMT}
+
 
 def tick_floor(p):
     t = 1 if p < 2000 else 5 if p < 5000 else 10 if p < 20000 else 50 if p < 50000 else 100 if p < 200000 else 500 if p < 500000 else 1000
@@ -186,6 +202,11 @@ def do_pick():
     BIG = set(CJ.get("big") or [])
     if not C:
         telegram("⚠ NXT 그림자: 오늘 KRX 종가 기록(15:36)이 없어 못 고름"); log("pick: 종가 없음"); return
+    try: BIGL = big_set(d)
+    except Exception as ex:
+        log("pick: 큰 종목 표 읽기 오류", repr(ex)[:120]); BIGL = None
+    if BIGL is None:
+        log("pick: 큰 종목 표 없음·묵음 — 오늘 전부 종목당 %d만" % (LIVE_CAP / 1e4)); telegram("⚠ [%s] 큰 종목 표 없음 — 오늘 전부 %d만" % (RNAME, LIVE_CAP / 1e4)); BIGL = set()
     at = dt.datetime.now(KST).replace(hour=19, minute=50, second=5, microsecond=0)
     w = (at - dt.datetime.now(KST)).total_seconds()
     if w > 0: log("19:50 까지 기다림 %.0f초" % w); time.sleep(w)
@@ -242,10 +263,10 @@ def do_pick():
         if dr is not None and abs(dr) <= LIVE_DAY: continue
         x = take(s, 0)
         if not x: continue
-        amt = min(LIVE_CAP, LIVE_K * x["v10"])
+        amt = min(LIVE_BIG_CAP if s in BIGL else LIVE_CAP, LIVE_K * x["v10"])        # 12-02: 300억↑ 종목만 상한 1,000만
         if amt < LIVE_MIN: continue
-        snap["live"].append(dict(x, dayr=None if dr is None else round(dr, 2), lamt=round(amt)))
-    log("pick: 실주문 후보 %d(장후 %.1f%%↓ %d · 전 거래일 종가 %d)" % (len(snap["live"]), LIVE_AH, sum(1 for v in ah.values() if v <= LIVE_AH), len(P0)))
+        snap["live"].append(dict(x, dayr=None if dr is None else round(dr, 2), lamt=round(amt), big=s in BIGL))
+    log("pick: 실주문 후보 %d(장후 %.1f%%↓ %d · 전 거래일 종가 %d · 큰 종목 %d/표 %d)" % (len(snap["live"]), LIVE_AH, sum(1 for v in ah.values() if v <= LIVE_AH), len(P0), sum(1 for x in snap["live"] if x.get("big")), len(BIGL)))
     if mkt <= CALM:
         log("pick: 시장 장후 %.2f%% ≤ %.1f — 쉼" % (mkt, CALM))
     else:
