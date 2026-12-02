@@ -1428,6 +1428,121 @@ def held_days(sym, buy_date, sess_date):
     return len([d for d in ds if buy_date <= d <= sess_date])
 
 
+# ── 거래가 끝난 보유 종목 닫기 (2026-12-03 사용자 "자동으로 닫아주게 해") ──────────────────────────────
+#   12-01 마린맥스(HZO)가 인수합병으로 상장폐지 — 토스 시세는 체결 시각이 비고 미장 표에서도 빠져 사이트에 '시세없음'으로 남았고,
+#   60일 뒤 예정 매도는 거래가 없어 나갈 수 없었다(그때는 손으로 $53 매도 기록).
+#   미장만: 보유 종목이 **연속 END_DAYS 거래일 동안 한 주도 거래되지 않았으면**(그 사이 시장은 열렸다 — SPY 일봉으로 센다) 마지막 거래 종가로
+#   사이트 기록을 닫는다(주문은 없다 — 팔 수 없으니까). 국장은 안 한다(거래정지는 풀리는 일이 많고, 정리매매 땐 평소 매도가 판다).
+#   안전장치: ① 한 번에 END_MAX 개 넘게 걸리면 자료 이상으로 보고 안 닫는다 ② 닫은 뒤 다시 거래되면(잠깐 멈춘 것) 보유로 되돌린다
+#   ③ 계좌에서 주식이 빠지면(대금 지급·주식 교환) 한 번 알리고 끝. 닫은 기록은 data/autotrade/ended.json.
+#   가격은 마지막 거래 종가 — 현금 인수면 인수가와 거의 같다. 주식 교환·장외 이전이면 실제와 다를 수 있어 알림에 '받은 돈 확인'을 적는다.
+END_DAYS, END_MAX = 3, 2
+ENDED = OUT / "ended.json"
+
+
+def _ended_load():
+    try: return json.loads(ENDED.read_text(encoding="utf-8"))
+    except Exception: return []
+
+
+def _ended_save(E):
+    if not DRY: ENDED.write_text(json.dumps(E, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _px_raw(symbols):
+    out = {}
+    for i in range(0, len(symbols), 200):
+        for x in tget("/api/v1/prices", symbols=",".join(symbols[i:i + 200])) or []: out[x["symbol"]] = x
+    return out
+
+
+def _daily(sym, n=12):
+    """[(날짜, 종가, 거래량)] 오래된 순"""
+    c = (tget("/api/v1/candles", symbol=sym, interval="1d", count=n) or {}).get("candles") or []
+    return sorted((x["timestamp"][:10].replace("-", ""), float(x.get("closePrice") or 0), float(x.get("volume") or 0)) for x in c)
+
+
+def _ended_follow(E):
+    """전에 닫은 종목 — 다시 거래되면 보유로 되돌리고, 계좌에서 빠지면 한 번 알린다."""
+    todo = [e for e in E if not e.get("final") and not e.get("reopened")]
+    if not todo: return
+    raw = _px_raw(sorted({e["code"] for e in todo})); ch = False
+    for e in todo:
+        ts = ((raw.get(e["code"]) or {}).get("timestamp") or "")[:10].replace("-", "")
+        try: have = sellable(e["code"])
+        except TossErr as ex:
+            log("닫은 종목 계좌 확인 실패", e["code"], ex); continue
+        q = float(e.get("qty") or 0)
+        if ts and ts > e["sellDate"] and q > 0 and have >= q:                    # 다시 거래된다 — 잠깐 멈춘 것이었다
+            def undo(P, pid=e["id"]):
+                for x in P:
+                    if x.get("id") == pid and x.get("ended"):
+                        for k in ("sell", "sellDate", "sellFx", "ended"): x.pop(k, None)
+                        return True
+                return False
+            if site_update(undo, "거래 다시 열림 — 보유로 되돌림 " + e["code"]):
+                telegram("↩ <b>거래 다시 열림</b> — 보유로 되돌림: %s" % (e.get("name") or e["code"]))
+            e["reopened"] = now().isoformat(); ch = True
+        elif have < q:
+            telegram("💵 %s 계좌에서 빠짐 — 받은 돈 확인(기록 %s)" % (e.get("name") or e["code"], us_px(float(e["sell"]))))
+            e["final"] = now().isoformat(); ch = True
+    if ch: _ended_save(E)
+
+
+def close_ended(mine, S):
+    """미장 보유(mine) 중 거래가 끝난 종목을 닫고, 닫은 것을 뺀 목록을 돌려준다. 부르는 쪽이 try 로 감싼다 — 여기서 뭐가 틀어져도 매도는 그대로 가야 한다."""
+    E = _ended_load()
+    try: _ended_follow(E)
+    except Exception as ex: log("닫은 종목 뒤따라 보기 실패:", repr(ex)[:200])
+    pos = [p for p in mine if not p.get("paper") and p.get("id") and p.get("price")]
+    if not pos: return mine
+    ref = [d for d, c, v in _daily("SPY") if v > 0 and d < S["date"]][-END_DAYS:]       # 오늘 앞의 장이 열린 날들
+    if len(ref) < END_DAYS: return mine
+    codes = sorted({p["code"] for p in pos})
+    raw = _px_raw(codes)
+    if len(raw) < len(codes) * 0.8:
+        log("거래 끝 확인: 시세가 덜 왔다(%d/%d) — 건너뜀" % (len(raw), len(codes))); return mine
+    hit = []
+    for p in pos:
+        ts = ((raw.get(p["code"]) or {}).get("timestamp") or "")[:10].replace("-", "")
+        if ts and ts >= ref[0]: continue                                           # 요 며칠 체결이 있었다
+        if str(p.get("date")) >= ref[0]: continue                                  # 막 산 종목
+        try: D = _daily(p["code"])
+        except TossErr as ex:
+            log("거래 끝 확인: 일봉 못 받음", p["code"], ex); continue
+        vol = {d: v for d, c, v in D}
+        if any(vol.get(d, 0) > 0 for d in ref): continue
+        last = [(d, c) for d, c, v in D if v > 0 and c > 0 and d < ref[0]]
+        if not last:
+            log("거래 끝으로 보이는데 마지막 거래 가격을 못 구함:", p["code"]); continue
+        hit.append((p, last[-1]))
+    if not hit: return mine
+    names_ = ", ".join(p.get("name") or p["code"] for p, _ in hit[:6])
+    if len(hit) > END_MAX:
+        log("거래 끝 후보 %d개 — 자료 이상일 수 있어 안 닫음:" % len(hit), names_)
+        telegram("⚠ 거래 끝난 것으로 보이는 보유 %d개 — 자료 이상일 수 있어 안 닫음: %s" % (len(hit), names_)); return mine
+    try: fx = usdkrw()
+    except TossErr: fx = None
+    ids = {p["id"]: lc for p, lc in hit}
+
+    def mark(P):
+        ch = False
+        for x in P:
+            if x.get("id") in ids and not x.get("sell"):
+                d, c = ids[x["id"]]; x.update(sell=c, sellDate=d, ended=True)
+                if fx: x["sellFx"] = fx
+                ch = True
+        return ch
+    if not site_update(mark, "거래 끝난 종목 닫음 %d건(%s)" % (len(hit), names_)): return mine
+    L = ["🔚 <b>거래 끝난 종목 닫음</b>"]
+    for p, (d, c) in hit:
+        E.append(dict(id=p["id"], code=p["code"], name=p.get("name"), qty=p.get("qty"), sell=c, sellDate=d, at=now().isoformat()))
+        L.append("%s %s → %s (%+.1f%%) · 마지막 거래 %s/%s" % (p.get("name") or p["code"], us_px(float(p["price"])), us_px(c), (c / float(p["price"]) - 1) * 100, d[4:6], d[6:]))
+    L.append("인수·상장폐지로 보임 — 받은 돈이 다르면 알려줘")
+    _ended_save(E); telegram("\n".join(L))
+    return [p for p in mine if p.get("id") not in ids]
+
+
 def sell(mk, at_open=False):
     """at_open: 국장 SELL_OPEN 규칙 중 오늘 매도일인 것만 시가 단일가(OPG 시장가)로 — 못 판 몫은 그날 종가 실행이 받는다."""
     if not guard(): return
@@ -1455,6 +1570,9 @@ def sell(mk, at_open=False):
         mine = [p for p in (ST.get("positions") or []) if p.get("auto") and not p.get("sell") and not p.get("overlay") and mk_of(p.get("code")) == mk]   # 지수 덮개는 띠로 판다(ovl_*)
     except Exception as ex:                                           # 사이트가 막혀도 원장으로 판다
         log("사이트 못 읽음 — 원장으로:", repr(ex)[:150]); telegram("⚠ 사이트 못 읽음 — 원장 기준으로 매도 판단"); mine = ledger_positions(mk)
+    if mk == "US":                                                    # 12-03: 인수·상장폐지로 거래가 끝난 보유 종목은 마지막 가격으로 닫는다
+        try: mine = close_ended(mine, S)
+        except Exception as ex: log("거래 끝 종목 확인 실패:", repr(ex)[:200])
     if at_open:
         mine = [p for p in mine if (p.get("filters") or [None])[0] in SELL_OPEN and not p.get("paper")]
     Lg = led()
