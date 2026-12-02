@@ -1428,14 +1428,18 @@ def held_days(sym, buy_date, sess_date):
     return len([d for d in ds if buy_date <= d <= sess_date])
 
 
-# ── 거래가 끝난 보유 종목 닫기 (2026-12-03 사용자 "자동으로 닫아주게 해") ──────────────────────────────
+# ── 거래가 끝난 보유 종목 닫기 (2026-12-03 사용자 "자동으로 닫아주게 해" · "붙여주고 … 새 종목이 주식 교환으로 들어오면 바로 매도") ──
 #   12-01 마린맥스(HZO)가 인수합병으로 상장폐지 — 토스 시세는 체결 시각이 비고 미장 표에서도 빠져 사이트에 '시세없음'으로 남았고,
 #   60일 뒤 예정 매도는 거래가 없어 나갈 수 없었다(그때는 손으로 $53 매도 기록).
-#   미장만: 보유 종목이 **연속 END_DAYS 거래일 동안 한 주도 거래되지 않았으면**(그 사이 시장은 열렸다 — SPY 일봉으로 센다) 마지막 거래 종가로
-#   사이트 기록을 닫는다(주문은 없다 — 팔 수 없으니까). 국장은 안 한다(거래정지는 풀리는 일이 많고, 정리매매 땐 평소 매도가 판다).
-#   안전장치: ① 한 번에 END_MAX 개 넘게 걸리면 자료 이상으로 보고 안 닫는다 ② 닫은 뒤 다시 거래되면(잠깐 멈춘 것) 보유로 되돌린다
-#   ③ 계좌에서 주식이 빠지면(대금 지급·주식 교환) 한 번 알리고 끝. 닫은 기록은 data/autotrade/ended.json.
-#   가격은 마지막 거래 종가 — 현금 인수면 인수가와 거의 같다. 주식 교환·장외 이전이면 실제와 다를 수 있어 알림에 '받은 돈 확인'을 적는다.
+#   미장만. 바로 앞 거래일에 한 주도 거래되지 않은 보유 종목을 본다(그날 시장은 열렸다 — SPY 일봉으로 센다).
+#     ① SEC 공시에 **인수 완료 8-K** 가 있으면(us_ma.lookup) 그날 바로 닫는다 — 현금 인수면 인수가, 주식 교환이면 비율 × 새 종목 가격.
+#     ② 공시를 못 찾으면 **연속 END_DAYS 거래일** 거래가 없을 때 마지막 거래 종가로 닫는다.
+#   사이트 기록만 닫는다(주문은 없다 — 팔 수 없으니까). 국장은 안 한다(거래정지는 풀리는 일이 많고, 정리매매 땐 평소 매도가 판다).
+#   안전장치: 한 번에 END_MAX 개 넘게 걸리면 자료 이상으로 보고 안 닫는다 · 닫은 뒤 다시 거래되면(잠깐 멈춘 것) 보유로 되돌린다 ·
+#     계좌에서 주식이 빠지면(대금 지급) 한 번 알린다. 닫은 기록은 data/autotrade/ended.json.
+#   주식 교환: 새 종목이 계좌에 들어오면 **그날 종가에 판다**(_swap_sell) — 옛 주식이 계좌에서 빠졌고, 새 종목이 닫을 때 재 둔 수량보다
+#     받을 주수만큼 늘었을 때만(그 사이 자동매매가 산 몫은 뺀다). 받을 주수는 수량 × 비율의 정수 몫(1주 미만은 현금으로 들어온다).
+#     새 종목 티커는 공시 본문에 거래소와 함께 적혀 있을 때만 쓴다 — 모르면 알리기만 하고 아무것도 안 판다.
 END_DAYS, END_MAX = 3, 2
 ENDED = OUT / "ended.json"
 
@@ -1462,8 +1466,101 @@ def _daily(sym, n=12):
     return sorted((x["timestamp"][:10].replace("-", ""), float(x.get("closePrice") or 0), float(x.get("volume") or 0)) for x in c)
 
 
-def _ended_follow(E):
-    """전에 닫은 종목 — 다시 거래되면 보유로 되돌리고, 계좌에서 빠지면 한 번 알린다."""
+def _ma(sym):
+    """SEC 공시의 인수 조건(us_ma.lookup). 못 찾거나 오류면 None — 그땐 '연속 END_DAYS 거래일 거래 없음'으로만 판단한다."""
+    try:
+        import us_ma
+        return us_ma.lookup(sym)
+    except Exception as ex:
+        log("인수 공시 확인 실패", sym, repr(ex)[:150]); return None
+
+
+def _deal_value(info, last_close):
+    """(닫을 가격 = 옛 주식 1주당 달러, 설명). 조건을 못 읽으면 마지막 거래 종가."""
+    if not info or not info.get("done"): return last_close, ""
+    who = info.get("acquirer") or "인수자 이름 못 읽음"
+    k, cash, ratio, nt = info.get("kind"), info.get("cash"), info.get("ratio"), info.get("new_ticker")
+    if k == "cash" and cash: return float(cash), "인수 %s · 주당 현금 %s" % (who, us_px(float(cash)))
+    if k in ("stock", "mixed") and ratio:
+        npx = None
+        if nt:
+            try: npx = prices([nt]).get(nt)
+            except TossErr: npx = None
+        tail = (" + 현금 %s" % us_px(float(cash))) if cash else ""
+        if npx: return float(ratio) * npx + float(cash or 0), "인수 %s · 1주 → %s %s주%s" % (who, nt, _num(float(ratio)), tail)
+        return last_close, "인수 %s · 주식 교환 1주 → %s주%s · 새 종목 %s — 마지막 가격으로 적음" % (who, _num(float(ratio)), tail, nt or "티커 모름")
+    return last_close, "인수 %s · 조건 못 읽음 — 마지막 가격으로 적음" % who
+
+
+def _swap_sell(E, e, S, gone):
+    """주식 교환으로 받은 새 종목을 그날 종가에 판다. 바뀐 게 있으면 True."""
+    nt, exp, name = e["new_ticker"], int(e["exp_new"]), e.get("name") or e["code"]
+    o = e.get("new_order")
+    if o and o.get("oid"):                                               # 낸 주문 결과
+        try: d = detail(o["oid"], nt, exp)
+        except TossErr as ex:
+            log("새 종목 매도 확인 실패", nt, ex); return False
+        st, ex_ = d.get("status"), d.get("execution") or {}
+        fq, ap = float(ex_.get("filledQuantity") or 0), float(ex_.get("averageFilledPrice") or 0)
+        if st in DONE and fq > 0 and ap > 0:
+            val = float(e.get("cash") or 0) + ap * fq / float(e["qty"])
+            try: fx = usdkrw()
+            except TossErr: fx = None
+
+            def fix(P, pid=e["id"]):
+                for x in P:
+                    if x.get("id") == pid and x.get("ended"):
+                        x.update(sell=round(val, 4), sellDate=o["date"])
+                        if fx: x["sellFx"] = fx
+                        return True
+                return False
+            site_update(fix, "주식 교환으로 받은 %s 매도 반영(%s)" % (nt, e["code"]))
+            telegram("💱 %s → %s %s주 팔림 @ %s · 기록 %s 로 고침" % (name, nt, _num(fq), us_px(ap), us_px(val)))
+            e.update(new_done=now().isoformat(), sell=val); return True
+        if st in DONE:                                                   # 안 팔리고 끝남 — 다음 날 다시
+            e.pop("new_order", None); e["new_tries"] = int(e.get("new_tries") or 0) + 1
+            if e["new_tries"] >= 3:
+                telegram("⚠ %s 로 받은 %s %d주 매도가 3번 안 됨 — 토스에서 직접 확인" % (name, nt, exp)); e["new_done"] = "gave-up"
+            return True
+        return False                                                     # 아직 살아 있는 주문
+    if o:                                                                # 번호를 못 받은 주문
+        if o.get("date") == S["date"]: return False                      #   오늘 낸 것 — 결과를 모르니 또 내지 않는다
+        e.pop("new_order", None)                                         #   지난 날 것 — 종가 주문은 그날로 끝난다
+    try: have_new = sellable(nt)
+    except TossErr as ex:
+        log("새 종목 수량 확인 실패", nt, ex); return False
+    if e.get("base_new") is None:                                        # 닫을 때 못 잰 기준 수량 — 옛 주식이 아직 있을 때만 다시 잰다
+        if gone:
+            telegram("⚠ %s 로 받을 %s — 기준 수량을 못 재서 자동 매도 안 함, 토스에서 확인" % (name, nt)); e["new_done"] = "no-base"
+        else: e["base_new"] = have_new
+        return True
+    if not gone: return False                                            # 옛 주식이 아직 계좌에 있다 — 교환 전
+    since = str(e.get("at") or "")[:10].replace("-", "")
+    bought = sum(float(z.get("fq") or 0) for z in led()["orders"] if z.get("side") == "BUY" and z.get("t") == nt and (z.get("date") or "") >= since)
+    if have_new - float(e["base_new"]) - bought < exp: return False      # 새 주식이 아직 안 들어왔다
+    if (OUT / "STOP").exists():
+        log("STOP 파일 — 새 종목 매도 안 냄", nt); return False
+    px = prices([nt]).get(nt)
+    if not px: return False
+    cid = re.sub(r"[^A-Za-z0-9_-]", "", "sw%s%s" % (S["date"], e["id"]))[:36]
+    body = {"clientOrderId": cid, "symbol": nt, "side": "SELL", "quantity": str(exp), "orderType": "LIMIT", "timeInForce": "CLS",
+            "price": "%.2f" % (math.floor(px * 80) / 100)}                # 평소 미장 매도와 같게 — 현재가의 80% 지정가, 종가가 그 위면 종가 체결
+    high_value(body, exp * px * 1400)
+    e["new_order"] = {"cid": cid, "date": S["date"], "qty": exp}; _ended_save(E)       # 내기 전에 먼저 적는다 — 죽었다 살아나도 두 번 안 낸다
+    try: e["new_order"]["oid"] = place(body)
+    except TossErr as ex:
+        if _unknown(ex):
+            log("새 종목 매도 결과 모름:", nt, ex); return True
+        e.pop("new_order", None); e["new_tries"] = int(e.get("new_tries") or 0) + 1
+        telegram("⚠ %s 로 받은 %s 매도 거부: %s" % (name, nt, str(ex.code or ex)[:80]))
+        if e["new_tries"] >= 3: e["new_done"] = "gave-up"
+        return True
+    telegram("💱 %s → %s %d주 들어옴 — 오늘 종가에 매도 주문" % (name, nt, exp))
+    return True
+
+
+def _ended_follow(E, S):
+    """전에 닫은 종목 — 다시 거래되면 보유로 되돌리고, 새 종목이 들어오면 팔고, 계좌에서 빠지면 한 번 알린다."""
     todo = [e for e in E if not e.get("final") and not e.get("reopened")]
     if not todo: return
     raw = _px_raw(sorted({e["code"] for e in todo})); ch = False
@@ -1482,9 +1579,20 @@ def _ended_follow(E):
                 return False
             if site_update(undo, "거래 다시 열림 — 보유로 되돌림 " + e["code"]):
                 telegram("↩ <b>거래 다시 열림</b> — 보유로 되돌림: %s" % (e.get("name") or e["code"]))
-            e["reopened"] = now().isoformat(); ch = True
-        elif have < q:
-            telegram("💵 %s 계좌에서 빠짐 — 받은 돈 확인(기록 %s)" % (e.get("name") or e["code"], us_px(float(e["sell"]))))
+            e["reopened"] = now().isoformat(); ch = True; continue
+        gone = have < q
+        swap = bool(e.get("new_ticker")) and int(e.get("exp_new") or 0) >= 1 and not e.get("new_done")
+        if swap:
+            try: ch = _swap_sell(E, e, S, gone) or ch
+            except Exception as ex: log("새 종목 매도 처리 실패", e["code"], repr(ex)[:200])
+            if gone and not e.get("new_done") and not e.get("new_order"):          # 옛 주식은 빠졌는데 새 주식이 오래 안 보이면 알리고 그만 본다
+                if not e.get("gone_at"): e["gone_at"] = now().isoformat(); ch = True
+                elif (now() - dt.datetime.fromisoformat(e["gone_at"])).days >= 20:
+                    telegram("⚠ %s 로 받을 %s 가 20일째 안 보임 — 토스에서 확인" % (e.get("name") or e["code"], e["new_ticker"])); e["new_done"] = "timeout"; ch = True
+            swap = not e.get("new_done")
+        if gone and not swap:
+            if not e.get("new_done") or e.get("new_done") in ("gave-up", "no-base", "timeout"):
+                telegram("💵 %s 계좌에서 빠짐 — 받은 돈 확인(기록 %s)" % (e.get("name") or e["code"], us_px(float(e["sell"]))))
             e["final"] = now().isoformat(); ch = True
     if ch: _ended_save(E)
 
@@ -1492,7 +1600,7 @@ def _ended_follow(E):
 def close_ended(mine, S):
     """미장 보유(mine) 중 거래가 끝난 종목을 닫고, 닫은 것을 뺀 목록을 돌려준다. 부르는 쪽이 try 로 감싼다 — 여기서 뭐가 틀어져도 매도는 그대로 가야 한다."""
     E = _ended_load()
-    try: _ended_follow(E)
+    try: _ended_follow(E, S)
     except Exception as ex: log("닫은 종목 뒤따라 보기 실패:", repr(ex)[:200])
     pos = [p for p in mine if not p.get("paper") and p.get("id") and p.get("price")]
     if not pos: return mine
@@ -1505,42 +1613,57 @@ def close_ended(mine, S):
     hit = []
     for p in pos:
         ts = ((raw.get(p["code"]) or {}).get("timestamp") or "")[:10].replace("-", "")
-        if ts and ts >= ref[0]: continue                                           # 요 며칠 체결이 있었다
+        if ts and ts >= ref[-1]: continue                                          # 바로 앞 거래일이나 오늘 체결이 있었다
         if str(p.get("date")) >= ref[0]: continue                                  # 막 산 종목
         try: D = _daily(p["code"])
         except TossErr as ex:
             log("거래 끝 확인: 일봉 못 받음", p["code"], ex); continue
         vol = {d: v for d, c, v in D}
-        if any(vol.get(d, 0) > 0 for d in ref): continue
-        last = [(d, c) for d, c, v in D if v > 0 and c > 0 and d < ref[0]]
+        if vol.get(ref[-1], 0) > 0: continue
+        last = [(d, c) for d, c, v in D if v > 0 and c > 0 and d < ref[-1]]
         if not last:
             log("거래 끝으로 보이는데 마지막 거래 가격을 못 구함:", p["code"]); continue
-        hit.append((p, last[-1]))
+        info = _ma(p["code"])
+        if not ((info and info.get("done")) or not any(vol.get(d, 0) > 0 for d in ref)): continue   # 인수 완료 공시가 있으면 바로, 없으면 END_DAYS 거래일을 기다린다
+        hit.append((p, last[-1], info))
     if not hit: return mine
-    names_ = ", ".join(p.get("name") or p["code"] for p, _ in hit[:6])
+    names_ = ", ".join(p.get("name") or p["code"] for p, _, _ in hit[:6])
     if len(hit) > END_MAX:
         log("거래 끝 후보 %d개 — 자료 이상일 수 있어 안 닫음:" % len(hit), names_)
         telegram("⚠ 거래 끝난 것으로 보이는 보유 %d개 — 자료 이상일 수 있어 안 닫음: %s" % (len(hit), names_)); return mine
     try: fx = usdkrw()
     except TossErr: fx = None
-    ids = {p["id"]: lc for p, lc in hit}
+    plan = {}
+    for p, (d, c), info in hit:
+        val, note = _deal_value(info, c)
+        plan[p["id"]] = (p, round(float(val), 4), (info or {}).get("done") or d, note, info or {}, d)
 
     def mark(P):
         ch = False
         for x in P:
-            if x.get("id") in ids and not x.get("sell"):
-                d, c = ids[x["id"]]; x.update(sell=c, sellDate=d, ended=True)
+            if x.get("id") in plan and not x.get("sell"):
+                _, val, sd, _, _, _ = plan[x["id"]]; x.update(sell=val, sellDate=sd, ended=True)
                 if fx: x["sellFx"] = fx
                 ch = True
         return ch
     if not site_update(mark, "거래 끝난 종목 닫음 %d건(%s)" % (len(hit), names_)): return mine
     L = ["🔚 <b>거래 끝난 종목 닫음</b>"]
-    for p, (d, c) in hit:
-        E.append(dict(id=p["id"], code=p["code"], name=p.get("name"), qty=p.get("qty"), sell=c, sellDate=d, at=now().isoformat()))
-        L.append("%s %s → %s (%+.1f%%) · 마지막 거래 %s/%s" % (p.get("name") or p["code"], us_px(float(p["price"])), us_px(c), (c / float(p["price"]) - 1) * 100, d[4:6], d[6:]))
-    L.append("인수·상장폐지로 보임 — 받은 돈이 다르면 알려줘")
+    for pid, (p, val, sd, note, info, d) in plan.items():
+        q = float(p.get("qty") or 0); nt, ratio = info.get("new_ticker"), info.get("ratio")
+        swap = info.get("kind") in ("stock", "mixed") and ratio
+        exp = int(math.floor(q * float(ratio) + 1e-9)) if (swap and nt) else 0
+        base = None
+        if exp >= 1:
+            try: base = sellable(nt)
+            except TossErr: base = None
+        E.append(dict(id=pid, code=p["code"], name=p.get("name"), qty=p.get("qty"), sell=val, sellDate=sd, at=now().isoformat(), kind=info.get("kind"),
+                      acquirer=info.get("acquirer"), cash=info.get("cash"), ratio=ratio, new_ticker=nt, exp_new=exp, base_new=base))
+        L.append("%s %s → %s (%+.1f%%) · 마지막 거래 %s/%s" % (p.get("name") or p["code"], us_px(float(p["price"])), us_px(val), (val / float(p["price"]) - 1) * 100, d[4:6], d[6:]))
+        if note: L.append("  " + note)
+        if swap: L.append("  새 주식 %d주 들어오면 그날 종가에 팖" % exp if exp >= 1 else ("  새 종목 티커를 못 읽음 — 들어오면 토스에서 직접" if not nt else "  받을 주식이 1주 미만 — 현금으로 들어옴"))
+    L.append("받은 돈이 다르면 알려줘" if all(v[4].get("done") for v in plan.values()) else "공시를 못 찾음(인수·상장폐지로 보임) — 받은 돈이 다르면 알려줘")
     _ended_save(E); telegram("\n".join(L))
-    return [p for p in mine if p.get("id") not in ids]
+    return [p for p in mine if p.get("id") not in plan]
 
 
 def sell(mk, at_open=False):
