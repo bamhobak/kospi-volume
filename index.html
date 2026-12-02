@@ -2254,7 +2254,7 @@ async function renderPositions(){
       +`<span title="지금 기준 PF — 수익 중인 종목 수익률 합 ÷ 손실 중인 종목 손실률 합(1 보다 크면 번 쪽이 큼)"><span class="k">PF</span><span class="${m.pf==null?'':m.pf>=1?'pos':'neg'}">${m.pf==null?'—':m.pf===Infinity?'∞':m.pf.toFixed(2)}</span></span>`
       /* 현재가를 아직 못 받은 건이 있으면 **말해 준다** — 일부만 반영된 합계를 전부인 척
          보여주면 안 된다. 미장 표가 도착하면 사라진다. */
-      +(m.miss?`<span class="k" style="color:var(--up)">${USROWS?m.miss+'건 시세없음':'미장 '+m.miss+'건 받는 중…'}</span>`:'')
+      /* 2026-12-03: 첫 화면용 작은 미장 표(보유 종목이 다 들어 있다)만 받아도 '받는 중'이 아니다 — 인수돼 거래가 끝난 HZO 가 '미장 1건 받는 중…'으로 며칠 떠 있었다(사용자 신고). 작은 표가 왔는데도 값이 없으면 '시세없음'. */ +(m.miss?`<span class="k" style="color:var(--up)">${(USROWS||raw.usLite)?m.miss+'건 시세없음':'미장 '+m.miss+'건 받는 중…'}</span>`:'')
       +`</div>`};
     const ppP=()=>perParts(PPER,{open:PPEROPEN,basis:false,list:sel||[],dOf:dOfP,selK:posRule&&by[posRule]?posRule:'전체',selF,toNow:true,
       mine:(()=>{try{const m=sumMoney(sel||[],usdOnly);return m.inv?m.ret:null}catch(e){return null}})()});   /* 지수 비교 막대 맨 위 — 지금 보유의 동일가중(10-24) */
