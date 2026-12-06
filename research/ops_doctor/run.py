@@ -7,7 +7,8 @@
   · 실전 시간대(08:00~09:10 · 15:10~15:40 · 19:40~20:10)엔 시작 안 함 · 한 번에 하나(잠금) · 45분 넘으면 끔
   · 매매·사이트·비밀·원장 파일을 돌리기 전에 찍어 두고, 바뀌었으면 **되돌리고** 텔레그램
   · 끝나고 selftest — 실패면 텔레그램
-  · last.json 을 읽어 문제·고침·사용자 결정이 있을 때만 텔레그램 한 줄 · 점검 현황 다시 올림
+  · last.json 을 읽어 문제·고침·**새** 사용자 결정이 있을 때만 텔레그램 한 줄 · 점검 현황 다시 올림
+    (안 정해진 결정은 last.json·md 에는 계속 남고, 텔레그램은 처음 한 번 + 7일마다 한 번 — fresh_user, 2026-12-06)
     python research/ops_doctor/run.py [--now]  (--now = 시간대 검사 건너뜀, 손으로 돌릴 때)
 """
 import datetime as dt, glob, hashlib, json, os, subprocess, sys, time
@@ -56,6 +57,35 @@ def tg(msg):
         D.telegram(msg)
     except Exception as ex:
         log("텔레그램 실패", repr(ex)[:200])
+
+
+TOLD = OUT / "user_told.json"
+REMIND = 7          # 같은 결정 항목은 이 날수마다 한 번만 다시 알린다
+
+
+def _ukey(what):
+    """결정 항목이 '같은 것'인지 보는 열쇠 — 괄호 말·숫자·기호·띄어쓰기를 뺀 글자('(어제 것 그대로)'·퍼센트만 달라지는 줄을 같은 것으로)."""
+    import re
+    return re.sub(r"[\d\s.,%·/~+\-—:]+", "", re.sub(r"\([^)]*\)", "", what or ""))[:80]
+
+
+def fresh_user(items, today=None):
+    """아직 안 알렸거나 REMIND 일이 지난 결정 항목만 돌려준다.
+    2026-12-06 사용자 "똑같은거 왜 계속 나와?" — 안 정해진 결정 한 줄이 하루 두 번, 휴장 날에도 그대로 왔다."""
+    today = today or dt.date.today()
+    try: T = json.loads(TOLD.read_text(encoding="utf-8"))
+    except Exception: T = {}
+    keys = [_ukey(x.get("what")) for x in items]
+    out = []
+    for x, k in zip(items, keys):
+        try: old = (today - dt.date.fromisoformat(T.get(k, ""))).days
+        except Exception: old = None
+        if old is None or old < 0 or old >= REMIND:
+            out.append(x); T[k] = today.isoformat()
+    T = {k: v for k, v in T.items() if k in keys}          # 풀린 항목은 지운다 — 다시 생기면 새것으로 알린다
+    try: TOLD.write_text(json.dumps(T, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as ex: log("user_told 저장 실패", repr(ex)[:120])
+    return out
 
 
 def busy_now():
@@ -139,10 +169,14 @@ def main():
         J["selftest"] = st_ok; J["reverted"] = bad; J["rc"] = rc; J["mode"] = "fix" if FIX else "report"
         lastf.write_text(json.dumps(J, ensure_ascii=False, indent=1), encoding="utf-8")
         nf, nx, nu = len(J.get("found") or []), len(J.get("fixed") or []), len(J.get("user") or [])
-        if nf or nx or nu:
-            lines = ["🩻 <b>점검 의사</b>%s 문제 %d · 고침 %d · 결정 %d" % ("" if FIX else "(보고만)", nf, nx, nu), J.get("summary", "")]
+        try: new_u = fresh_user(J.get("user") or [])
+        except Exception as ex:
+            log("결정 항목 거르기 실패 — 전부 알림", repr(ex)[:200]); new_u = J.get("user") or []
+        if nf or nx or new_u:
+            lines = ["🩻 <b>점검 의사</b>%s 문제 %d · 고침 %d · 결정 %d%s" % ("" if FIX else "(보고만)", nf, nx, nu, "" if len(new_u) == nu else "(새것 %d)" % len(new_u)),
+                     J.get("summary", "")]
             lines += ["🔧 " + (x.get("what") or "") for x in (J.get("fixed") or [])[:4]]
-            lines += ["❓ " + (x.get("what") or "") for x in (J.get("user") or [])[:3]]
+            lines += ["❓ " + (x.get("what") or "") for x in new_u[:3]]
             tg("\n".join(l for l in lines if l))
         try: ops_status.main()
         except Exception as ex: log("점검 현황 다시 올리기 실패", repr(ex)[:200])
