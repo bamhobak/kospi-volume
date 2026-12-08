@@ -53,6 +53,26 @@ DYN_CEIL = 0.10
 LIVE_NOBUY = -27.5
 
 
+def live_bad(syms):
+    """실주문에서 뺄 종목 {종목: 이유} — 12-08 사용자 승인: 정리매매·거래정지·상태 이상·보통주가 아닌 종류(예탁증서·우선주 등).
+    왜: 실주문 종목 풀(universe = 시가총액 위 절반)은 종류·상태를 안 거른다. 코오롱티슈진은 예탁증서라 1분봉 수집(collect_m1: STOCK + 보통주만)에도 없던 종류였다.
+    기준은 collect_m1.universe 와 같게. 토스 종목 정보를 못 받으면 None(거르지 않고 알림). 그림자 기록(picks·big)은 그대로."""
+    out = {}
+    try:
+        for i in range(0, len(syms), 100):
+            for x in AT.tget("/api/v1/stocks", symbols=",".join(syms[i:i + 100])) or []:
+                k = x.get("koreanMarketDetail") or {}
+                why = ("정리매매" if k.get("liquidationTrading") else
+                       "거래정지" if (k.get("krxTradingSuspended") or k.get("nxtTradingSuspended")) else
+                       ("상태 %s" % x.get("status")) if x.get("status") != "ACTIVE" else
+                       "보통주 아님" if not (x.get("securityType") == "STOCK" and x.get("isCommonShare")) else None)
+                if why: out[x["symbol"]] = why
+            time.sleep(0.12)
+    except Exception as ex:
+        log("pick: 종목 정보 못 받음 — 종류·상태 거르기 없이 진행", repr(ex)[:160]); return None
+    return out
+
+
 def near_limit(price, base, ah_pct):
     """하한가 근처인가 → (bool, 기준가 대비 %). 기준가를 모르면 장후 등락(오늘 종가 대비)으로 본다."""
     tot = (price / base - 1) * 100 if (base and price) else ah_pct
@@ -268,8 +288,15 @@ def do_pick():
     # 실주문(T6) 먼저 — 그림자보다 앞에 골라야 19:51 매수 시각을 넘기지 않는다
     P0 = prev_close(d)
     near = []
-    for s in sorted([s for s in ah if ah[s] <= LIVE_AH], key=lambda s: ah[s]):
+    lv = sorted([s for s in ah if ah[s] <= LIVE_AH], key=lambda s: ah[s])
+    bad = live_bad(lv)                                                   # 12-08: 정리매매·거래정지·보통주 아닌 종류는 실주문에서 뺀다
+    if bad is None:
+        telegram("⚠ [%s] 종목 정보 못 받음 — 종류·거래정지 거르기 없이 진행" % RNAME); bad = {}
+    if bad:
+        snap["excluded"] = bad; log("pick: 실주문에서 뺌(종류·상태):", bad)
+    for s in lv:
         if len(snap["live"]) >= LIVE_N: break
+        if s in bad: continue
         dr = (C[s] / P0[s] - 1) * 100 if P0.get(s) else None          # 전 거래일 종가를 모르면 거르지 않는다(연구와 같게)
         if dr is not None and abs(dr) <= LIVE_DAY: continue
         x = take(s, 0)
