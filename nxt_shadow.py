@@ -47,6 +47,16 @@ DYN_K, DYN_CAPS, DYN_MIN = 0.05, (1000, 3000), 30
 # 10-25 사용자 "갭하락처럼 시장 대비 더 빠질수록 더": 계단 배율(-2~-3%p 1배 · -3~-5 2배 · -5↓ 3배)을 금액·상한에 곱하고
 #   천장 = 19:41~19:50 거래대금 10%. research/nxt_depth.py: 깊이별 건당(충격 뒤) 2025 -0.10/+0.47/+0.79/+1.14/+2.53 → 계단이 연속보다 약간 나음
 DYN_CEIL = 0.10
+# 12-08 사용자 "하한가 근처에서는 매수 안하기로 한거 아니야?" — 12-07 코오롱티슈진을 그날 하한가 8,880 에 499만 샀다가 다음 날 점하한가에 묶임(563주 중 100주만 팔림).
+#   그날 기준가(전 거래일 KRX 종가) 대비 이 이하면 실주문을 안 낸다. [갭하락] NOBUY_GAP 과 같은 선. 그림자 기록(picks·big)은 그대로.
+#   H0437(깊을수록 건당 큼)은 다음 날 시가에 팔린다고 가정한 계산이라 '묶여서 못 파는' 경우를 못 본다. 실전 161건 중 -22% 아래는 그 1건뿐.
+LIVE_NOBUY = -27.5
+
+
+def near_limit(price, base, ah_pct):
+    """하한가 근처인가 → (bool, 기준가 대비 %). 기준가를 모르면 장후 등락(오늘 종가 대비)으로 본다."""
+    tot = (price / base - 1) * 100 if (base and price) else ah_pct
+    return tot <= LIVE_NOBUY, tot
 
 
 def mult(rel, kind="123"):
@@ -257,6 +267,7 @@ def do_pick():
 
     # 실주문(T6) 먼저 — 그림자보다 앞에 골라야 19:51 매수 시각을 넘기지 않는다
     P0 = prev_close(d)
+    near = []
     for s in sorted([s for s in ah if ah[s] <= LIVE_AH], key=lambda s: ah[s]):
         if len(snap["live"]) >= LIVE_N: break
         dr = (C[s] / P0[s] - 1) * 100 if P0.get(s) else None          # 전 거래일 종가를 모르면 거르지 않는다(연구와 같게)
@@ -265,8 +276,17 @@ def do_pick():
         if not x: continue
         amt = min(LIVE_BIG_CAP if s in BIGL else LIVE_CAP, LIVE_K * x["v10"])        # 12-02: 300억↑ 종목만 상한 1,000만
         if amt < LIVE_MIN: continue
+        nl, tot = near_limit(min(v for v in (x.get("ask"), x.get("p50")) if v) if (x.get("ask") or x.get("p50")) else None, P0.get(s), ah[s])
+        if nl:                                                           # 12-08: 하한가 근처는 안 산다(LIVE_NOBUY)
+            near.append((s, round(tot, 1))); continue
         snap["live"].append(dict(x, dayr=None if dr is None else round(dr, 2), lamt=round(amt), big=s in BIGL))
     log("pick: 실주문 후보 %d(장후 %.1f%%↓ %d · 전 거래일 종가 %d · 큰 종목 %d/표 %d)" % (len(snap["live"]), LIVE_AH, sum(1 for v in ah.values() if v <= LIVE_AH), len(P0), sum(1 for x in snap["live"] if x.get("big")), len(BIGL)))
+    if near:
+        snap["near"] = near
+        try: nmn = {k: v[0] for k, v in AT.names([t for t, _ in near]).items()}
+        except Exception: nmn = {}
+        log("pick: 하한가 근처라 뺌:", near)
+        telegram("⛔ [%s] 하한가 근처(%g%% 이하)라 안 삼: " % (RNAME, LIVE_NOBUY) + " · ".join("%s(%+.1f%%)" % (nmn.get(t, t), v) for t, v in near[:5]))
     if mkt <= CALM:
         log("pick: 시장 장후 %.2f%% ≤ %.1f — 쉼" % (mkt, CALM))
     else:
@@ -581,13 +601,14 @@ def live_sell():
         if (so.get("fq") or 0) > 0 and (so.get("ap") or 0) > 0:
             AT.settle_sell(L2, me, D.scalp_update, "데이 [%s] 시가 매도" % RNAME)
             if so.get("status") in AT.DONE: me["closed"] = True
-            R.append((o["name"], o["ap"], so["ap"], (so["ap"] / o["ap"] - 1) * 100 - COST))
+            R.append((o["name"], o["ap"], so["ap"], (so["ap"] / o["ap"] - 1) * 100 - COST,
+                      "" if so["fq"] >= so["qty"] else " · 🔒 %d/%d주만 팔림 — 남은 건 내일 다시" % (int(so["fq"]), int(so["qty"]))))   # 12-08: 일부 체결을 다 판 것처럼 보이지 않게
         else:
             telegram("🔒 [%s] %s 시가 미체결(%s) — 내일 이월 매도" % (RNAME, o["name"], so.get("status")))
     D._led_save(L2)
     if R:
         telegram("🌙 <b>[%s] 시가 매도</b> %d건 평균 <b>%+.2f%%</b> · 상승 %d/%d\n" % (RNAME, len(R), sum(r[3] for r in R) / len(R), sum(r[3] > 0 for r in R), len(R)) +
-                 "\n".join("· %s %s → %s %+.2f%%" % (n, f"{a:,.0f}", f"{b:,.0f}", r) for n, a, b, r in R))
+                 "\n".join("· %s %s → %s %+.2f%%%s" % (n, f"{a:,.0f}", f"{b:,.0f}", r, part) for n, a, b, r, part in R))
 
 
 def do_sellopen():
