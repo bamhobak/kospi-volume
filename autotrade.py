@@ -371,8 +371,93 @@ def sellable(sym):
 _dry_px = {}
 
 
+# ── 하한가 근처 매수 막기(국장 전체) ──
+# 2026-12-08 사용자 "하한가 근처 안사는건 전체 규칙으로 넣어줘" — 12-07 [장후 낙폭]이 코오롱티슈진을 그날 하한가에 샀다가 다음 날 점하한가에 묶였다(563주 중 100주만 팔림).
+#   국장 매수 주문은 어느 규칙이든(스윙·[갭하락]·[장전 되돌림]·[장후 낙폭]·시험 1주·앞으로 생길 규칙) submit·place 를 지난다:
+#   주문 가격(지정가 · 시장가면 지금 가격)이 그날 기준가(전 거래일 KRX 종가) 대비 NOBUY_LIMIT 이하면 주문을 안 내고 TossErr(code '하한가 근처').
+#   부르는 쪽은 다른 거부와 똑같이 "못 낸 것: 종목(주문 거부 하한가 근처)"로 알린다. 매도는 안 막는다. 미장은 가격제한폭이 없어 해당 없음.
+#   기준가·가격을 모르면 막지 않는다(자료가 없다고 매매를 세우지 않는다) — 로그만. 권리락 날은 전 거래일 종가와 기준가가 달라 헛걸릴 수 있다(안 사는 쪽이라 둠).
+#   [갭하락] NOBUY_GAP(예상 시가)·[장후 낙폭] LIVE_NOBUY(고를 때)는 그대로 — 여기는 그 뒤의 마지막 문.
+NOBUY_LIMIT = -27.5
+_kr_base, _lg_ok = {}, set()
+
+
+def kr_sym(sym):
+    return bool(re.fullmatch(r"[0-9][0-9A-Z]{5}", str(sym or "")))
+
+
+def kr_base(today=None):
+    """전 거래일 KRX 종가 {종목: 값}. 날짜마다 한 번 읽어 둔다. 못 읽으면 {}.
+    ① 1분봉 매일 파일(data/m1/KR/day/날짜.parquet)의 거래 있는 마지막 봉(day_alert.krx_closes 와 같은 값) — 2,600종목쯤, 9로 시작하는 종목(코오롱티슈진 등)은 없다
+    ② NXT 그림자의 15:36 KRX 종가 기록(data/nxt/close_날짜.json) — 1,360종목쯤, ① 에 없는 종목을 채운다
+    둘 다 오늘보다 앞선 가장 최근 날짜 것만(10일 넘게 묵었으면 안 씀). 토스 일봉 종가는 NXT 장후 끝값이라 기준가가 아니다."""
+    today = today or now().strftime("%Y%m%d")
+    if today in _kr_base: return _kr_base[today]
+    R, src = {}, []
+    fresh = lambda stem: (dt.datetime.strptime(today, "%Y%m%d") - dt.datetime.strptime(stem, "%Y%m%d")).days <= 10
+    try:
+        fs = sorted(f for f in (BASE / "data" / "nxt").glob("close_2*.json") if f.stem[6:] < today)
+        if fs and fresh(fs[-1].stem[6:]):
+            R.update({t: float(c) for t, c in (json.loads(fs[-1].read_text(encoding="utf-8")).get("close") or {}).items() if c})
+            src.append("NXT 종가 기록 %s %d" % (fs[-1].stem[6:], len(R)))
+    except Exception as ex:
+        log("기준가(NXT 종가 기록) 읽기 실패:", repr(ex)[:160])
+    try:
+        fs = sorted(f for f in (BASE / "data" / "m1" / "KR" / "day").glob("2*.parquet") if f.stem < today)
+        if fs and fresh(fs[-1].stem):
+            import pandas as pd
+            D = pd.read_parquet(fs[-1], columns=["t", "ts", "c", "v"])
+            D = D[D.v > 0].sort_values(["t", "ts"])
+            M1 = {t: float(c) for t, c in D.groupby("t").c.last().items()}
+            R.update(M1); src.append("1분봉 %s %d" % (fs[-1].stem, len(M1)))
+    except Exception as ex:
+        log("기준가(1분봉) 읽기 실패:", repr(ex)[:160])
+    log("기준가 읽음:", " · ".join(src) or "없음 — 하한가 근처는 토스 일봉 어림으로만 확인", "· 합", len(R), "종목")
+    _kr_base[today] = R
+    return R
+
+
+def kr_base_guess(sym, today=None):
+    """기준가 표에 없는 종목 — 토스 일봉의 직전 거래일 종가로 어림(NXT 장후 끝값이라 KRX 종가와 평균 0.8% 다르다). 못 받으면 None."""
+    today = today or now().strftime("%Y%m%d")
+    c = tget("/api/v1/candles", symbol=sym, interval="1d", count=5).get("candles") or []
+    c = sorted((x["timestamp"][:10].replace("-", ""), float(x["closePrice"])) for x in c if x.get("closePrice"))
+    c = [v for d_, v in c if d_ < today]
+    return c[-1] if c else None
+
+
+def limit_guard(body, today=None):
+    """국장 매수 주문이 하한가 근처면 TossErr(code '하한가 근처'). 그 밖엔 조용히 지나간다."""
+    try:
+        if body.get("side") != "BUY" or not kr_sym(body.get("symbol")): return
+        sym = body["symbol"]
+        base = kr_base(today).get(sym)
+        if not base:                                            # 표에 없는 종목(드묾) — 매수 호가가 하나도 없으면(하한가에 묶인 모습) 막고, 아니면 토스 일봉 어림으로 본다
+            ob = tget("/api/v1/orderbook", symbol=sym)
+            if ob.get("asks") and not ob.get("bids"):
+                log("하한가 근처라 매수 안 냄(기준가 모름 · 매수 호가 없음):", sym)
+                raise TossErr("하한가 근처(매수 호가 없음) — 매수 안 냄", "하한가 근처", 400)
+            base = kr_base_guess(sym, today)
+        if not base: return
+        if body.get("price"): px = float(body["price"])
+        else:                                                   # 시장가 — 지금 가격으로 본다
+            r = tget("/api/v1/prices", symbols=sym)
+            r = r if isinstance(r, list) else (r.get("prices") or r.get("result") or [])
+            px = float(next(x["lastPrice"] for x in r if x.get("symbol") == sym))
+        pct = (px / base - 1) * 100
+    except TossErr as ex:
+        if ex.code == "하한가 근처": raise
+        log("하한가 근처 확인 실패(막지 않음):", body.get("symbol"), repr(ex)[:120]); return
+    except Exception as ex:
+        log("하한가 근처 확인 실패(막지 않음):", body.get("symbol"), repr(ex)[:120]); return
+    if pct <= NOBUY_LIMIT:
+        log("하한가 근처라 매수 안 냄:", sym, "%.0f · 기준가 %.0f 대비 %+.1f%%" % (px, base, pct))
+        raise TossErr("하한가 근처(기준가 대비 %+.1f%%) — 매수 안 냄" % pct, "하한가 근처", 400)
+
+
 def place(body):
     """주문 → orderId. DRY 면 가짜 id."""
+    if body.get("clientOrderId") not in _lg_ok: limit_guard(body)      # submit 을 안 거친 주문(시험 1주 등)도 여기서 걸린다
     if DRY:
         log("주문(보내지 않음):", json.dumps(body, ensure_ascii=False))
         return "DRY-" + body["clientOrderId"]
@@ -480,6 +565,7 @@ def submit(Lg, o, body, save=None):
     save = save or led_save
     if (OUT / "STOP").exists():
         raise TossErr("STOP 파일 — 주문 안 냄", "stopped", 400)
+    limit_guard(body); _lg_ok.add(body["clientOrderId"])          # 12-08: 국장 매수가 하한가 근처면 원장에 적기 전에 거부
     o.update(cid=body["clientOrderId"], intent=True, unk=False, oid=None)
     if not any(z is o for z in Lg["orders"]): Lg["orders"].append(o)
     save(Lg)
