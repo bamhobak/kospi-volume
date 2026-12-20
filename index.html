@@ -3,10 +3,7 @@
 <title>밤호박 종목 선별기</title>
 <meta name="theme-color" content="#0B0D12">
 <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="manifest.json" crossorigin="use-credentials"><!-- crossorigin="use-credentials" 가 없으면 브라우저가 매니페스트를 **쿠키 없이** 받는다. Cloudflare Access 뒤에서는 그러면 302 로 로그인 화면이 와서 매니페스트가 깨지고 "앱 설치" 가 안 뜬다(바로가기 추가만 된다 · 2026-09-11). -->
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- 2026-10-13 '너무 느리다': 글꼴 CSS·차트 라이브러리가 화면과 자료 받기를 막고 있었다(빠른 회선에서도 0.6초) — 둘 다 첫 화면에 필요 없어 막지 않게 받는다 -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap"></noscript>
+<!-- 2026-12-21 웹 글꼴(IBM Plex) 뺌 — 처음 접속 때 글꼴 파일 72개·1.1MB 를 받고, 올 때마다 화면을 다시 배치했다. 이제 기기 기본 글꼴(--sans·--mono)만 쓴다 -->
 <script>/* 차트는 상세 창에서만 쓴다. 2026-12-20: 켜자마자 받으면 첫 화면 자료와 회선을 다툰다(약 70KB) —
    상세를 처음 열 때 받고, 안 열어도 화면이 뜬 지 4초 뒤엔 미리 받아 둔다(첫 상세가 기다리지 않게). 실패하면 다음 번에 다시 받는다. */
 (function(){let p=null;
@@ -16,8 +13,8 @@
   window.addEventListener('load',()=>setTimeout(()=>{window.chartReady()},4000))})();</script>
 <script src="sb.js"></script>
 <style>
-:root{--dim:#5b626d;--faint:#41474f;--bg:#0a0b0e;--panel:#101217;--panel2:#171a21;--line:#272b34;--txt:#eef1f6;--mut:#858c99;/* 강조색은 손익색과 절대 겹치지 않게 분리한다 — 예전엔 --acc 와 --dn 이 둘 다 민트(5eead4)였다 */--acc:#a78bfa;--up:#f87171;--dn:#60a5fa;--ind:#fbbf24;--org:#34d399;--bth:#4ade80;/* 공통(A) 규칙 초록 */--usc:#fb923c;/* 미장(N) 규칙 주황 — D 계열 amber 와 구분 */--frg:#e879f9}
-*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--txt);font-family:'IBM Plex Sans KR',Pretendard,-apple-system,"Malgun Gothic",sans-serif;font-size:13px;overflow:hidden}
+:root{--sans:-apple-system,BlinkMacSystemFont,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Consolas,"Roboto Mono",Menlo,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",monospace;--dim:#5b626d;--faint:#41474f;--bg:#0a0b0e;--panel:#101217;--panel2:#171a21;--line:#272b34;--txt:#eef1f6;--mut:#858c99;/* 강조색은 손익색과 절대 겹치지 않게 분리한다 — 예전엔 --acc 와 --dn 이 둘 다 민트(5eead4)였다 */--acc:#a78bfa;--up:#f87171;--dn:#60a5fa;--ind:#fbbf24;--org:#34d399;--bth:#4ade80;/* 공통(A) 규칙 초록 */--usc:#fb923c;/* 미장(N) 규칙 주황 — D 계열 amber 와 구분 */--frg:#e879f9}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13px;overflow:hidden}
 header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
 header h1{font-size:16px;margin:0 8px 0 0;font-weight:700;letter-spacing:-.4px;white-space:nowrap;cursor:pointer;user-select:none}
 header h1:active{opacity:.6}header h1 span{color:var(--acc)}
@@ -54,10 +51,10 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--t
 #status .sgrp:first-child{padding-left:0;border-left:0}
 #status .sgrp i{font-style:normal;color:var(--dim);font-size:10px;font-weight:700;letter-spacing:.06em}
 #status .sgrp b{font-weight:600;color:var(--txt);font-size:12px;
-  font-family:'IBM Plex Mono','IBM Plex Sans KR',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+  font-family:var(--mono);font-variant-numeric:tabular-nums}
 #status .sgrp b.pos{color:var(--up)}#status .sgrp b.neg{color:var(--dn)}
 #status .sgrp b.off{color:var(--dim);font-weight:400}
-.mkt{display:inline-flex;align-items:center;gap:6px;padding:0 2px;font-weight:700;font-size:13px;white-space:nowrap;font-family:'IBM Plex Mono','IBM Plex Sans KR',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.mkt{display:inline-flex;align-items:center;gap:6px;padding:0 2px;font-weight:700;font-size:13px;white-space:nowrap;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .mkt.up{color:var(--up)}.mkt.dn{color:var(--dn)}
 .mkt small{font-weight:400;opacity:.8}
 .chk{display:flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:0;padding:7px 10px;cursor:pointer;white-space:nowrap}
@@ -73,7 +70,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--t
 .s-item{background:var(--panel2);border:1px solid var(--line);border-radius:0;padding:4px 9px;text-align:center;min-width:58px}
 .info-btn{border-color:var(--acc)!important;color:var(--acc)!important}
 .info-card{cursor:pointer;color:var(--acc);font-size:12px;font-weight:700;min-width:44px}.info-card:hover{border-color:var(--acc)}
-.s-item b{display:block;color:var(--acc);font-size:12px;line-height:1.25;font-family:'IBM Plex Mono','IBM Plex Sans KR',ui-monospace,monospace;font-variant-numeric:tabular-nums}.s-item small{color:var(--mut);font-size:9px}
+.s-item b{display:block;color:var(--acc);font-size:12px;line-height:1.25;font-family:var(--mono);font-variant-numeric:tabular-nums}.s-item small{color:var(--mut);font-size:9px}
 .themes{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .thtag{background:var(--panel2);border:1px solid var(--line);border-radius:0;padding:3px 8px;font-size:11px;color:var(--mut)}
 .thtag.sector{border-color:var(--acc);color:var(--acc)}.thtag.up{border-color:color-mix(in srgb,var(--up) 33%,transparent);color:var(--up)}
@@ -139,7 +136,7 @@ header{flex:none}
   padding:8px 10px;font-size:12px;color:var(--mut);border:1px solid var(--line);
   background:var(--panel2);width:100%}
 .railtog:hover{color:var(--txt)}
-.railtog .n{margin-left:auto;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;color:var(--dim);font-size:11px}
+.railtog .n{margin-left:auto;font-family:var(--mono);color:var(--dim);font-size:11px}
 .descmore{cursor:pointer;color:var(--acc);white-space:nowrap}
 .descmore:hover{text-decoration:underline}
 .rail .k{color:var(--dim);font-size:10px;font-weight:700;letter-spacing:.08em;padding:0 8px 4px}
@@ -152,7 +149,7 @@ header{flex:none}
           border:1px solid transparent;color:var(--mut);white-space:nowrap;font-weight:600}
 .rail .it:hover{background:var(--panel2)}
 .rail .it.on{background:var(--panel2);border-color:var(--acc);color:var(--txt)}
-.rail .it .n{margin-left:auto;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-variant-numeric:tabular-nums;color:var(--dim)}
+.rail .it .n{margin-left:auto;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
 .rail .it.on .n{color:var(--acc);font-weight:700}
 .rail .it .bar{width:5px;height:15px;flex:none;background:var(--acc);opacity:.14}
 .rail .it.on .bar{opacity:1}
@@ -161,7 +158,7 @@ header{flex:none}
 .rail .it.us .bar{background:var(--usc)}.rail .it.us.on{border-color:var(--usc)}.rail .it.us.on .n{color:var(--usc)}
 .rail .it.pos.on{border-color:var(--up)}.rail .it.pos.on .n{color:var(--up)}
 .rail .it.done.on{border-color:var(--org)}.rail .it.done.on .n{color:var(--org)}
-.rail .it .rid{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-weight:700;font-size:11px;width:20px;color:var(--acc)}
+.rail .it .rid{font-family:var(--mono);font-weight:700;font-size:11px;width:20px;color:var(--acc)}
 /* 발현 장세는 왼쪽 세로 막대 색으로 — 상승장 붉은색, 하락장 파란색, 양쪽 노란색.
    글자는 회색 그대로 두어 목록이 균질하게 읽힌다.
    시장 구분(코스피/코스닥)은 규칙 코드 색이 계속 담당한다(.it.kq .rid). */
@@ -219,7 +216,7 @@ header{flex:none}
 .sig .why{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
 .sig .why div{background:var(--panel2);padding:11px 12px}
 .sig .why .l{color:var(--dim);font-size:10px;margin-bottom:5px}
-.sig .why .v{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-variant-numeric:tabular-nums;font-size:16px;font-weight:700}
+.sig .why .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:16px;font-weight:700}
 .sig .why .s{color:var(--faint);font-size:10px;margin-top:3px}
 .sig .plan{display:flex;align-items:center;background:var(--panel2);padding:14px 18px;gap:16px}
 .sig .plan .st{flex-grow:1}.sig .plan .st b{display:block;font-weight:600;margin-top:4px}
@@ -228,18 +225,18 @@ header{flex:none}
 .dsum{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:2px}
 /* 완료 탭 기간 줄(2026-10-22) — 매수일/매도일 · 날짜 두 칸 · 빠른 선택 */
 .dper{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-bottom:4px;font-size:12px}
-.dperbtn{margin-left:auto;background:var(--panel2);border:1px solid var(--line);color:var(--mut);padding:5px 10px;font-size:12px;cursor:pointer;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;white-space:nowrap}
+.dperbtn{margin-left:auto;background:var(--panel2);border:1px solid var(--line);color:var(--mut);padding:5px 10px;font-size:12px;cursor:pointer;font-family:var(--mono);white-space:nowrap}
 .dperbtn:hover,.dperbtn.open{color:var(--txt);border-color:var(--acc)}
 .dperbtn.on{color:var(--txt);border-color:var(--acc);background:var(--selbg)}
 .dperbox{margin-top:8px;padding:10px 10px 6px;border:1px solid var(--line);background:var(--panel)}
-.dper input[type=date]{flex:0 0 auto;min-width:0;width:140px;padding:6px 8px;font-size:12px;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;color-scheme:dark}
+.dper input[type=date]{flex:0 0 auto;min-width:0;width:140px;padding:6px 8px;font-size:12px;font-family:var(--mono);color-scheme:dark}
 .dseg,.dq{display:inline-flex;gap:0}
 .dseg button,.dq button{background:var(--panel2);border:1px solid var(--line);color:var(--mut);padding:6px 10px;font-size:12px;cursor:pointer;font-family:inherit}
 .dseg button,.dq button{position:relative}
 .dseg button+button,.dq button+button{margin-left:-1px}     /* 왼쪽 테두리를 지우면 고른 버튼의 보라 테두리도 왼쪽이 빠진다(10-22 신고) → 1px 겹치고 고른 것을 위로 */
 .dseg button.on,.dq button.on{color:var(--txt);border-color:var(--acc);background:var(--selbg);z-index:1}
 .dseg button:hover,.dq button:hover{color:var(--txt)}
-.didx{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 2px 2px;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-size:12px}
+.didx{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 2px 2px;font-family:var(--mono);font-size:12px}
 .didx .k{margin-right:2px}
 @media(max-width:760px){.dper input[type=date]{width:112px;padding:6px 4px;font-size:11px}.dseg button{padding:6px 8px}.dq button{padding:6px 8px}}
 /* 보유 탭의 규칙 칩은 #fdesc 바깥에 따로 있다 — 설명의 접기/펴기 배선을 건드리지 않으려고
@@ -253,24 +250,24 @@ header{flex:none}
 .dchip.kq.on{border-color:var(--ind);background:#2a2008}
 .dchip.bo.on{border-color:var(--bth);background:#0d2417}
 .dchip.us.on{border-color:var(--usc);background:#2b1a08}
-.dchip b{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-weight:700;color:var(--acc)}
+.dchip b{font-family:var(--mono);font-weight:700;color:var(--acc)}
 .dchip.kq b{color:var(--ind)}
 .dchip.grp b{color:var(--bth)}
 .dchip.grp:hover,.dchip.grp.on{border-color:var(--bth)}
 .dchip.grp.on{background:#0d2417}
 .dchip .c{color:var(--dim)}
-.dstat{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 2px 2px;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-size:13px}
+.dstat{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 2px 2px;font-family:var(--mono);font-size:13px}
 .dstat .k{color:var(--dim);font-family:inherit;margin-right:4px}
 .dstat b{color:var(--acc)}.dstat b.kq{color:var(--ind)}.dstat b.bo{color:var(--bth)}.dstat b.us{color:var(--usc)}
-.dchip span{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-variant-numeric:tabular-nums}
+.dchip span{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:0;overflow:hidden;display:flex;flex-direction:column;min-height:0}
 .tblwrap{overflow:auto;flex:1;-webkit-overflow-scrolling:touch;overflow-anchor:none}   /* 줄을 덧붙일 때 브라우저가 스크롤을 끌고 내려가지 않게(2026-12-20) */
 table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap}
-th{position:sticky;top:0;z-index:2;background:var(--panel2);color:var(--mut);font-weight:600;padding:10px 9px;text-align:center;cursor:pointer;user-select:none;border-bottom:1px solid var(--line);font-size:12px}
+th{position:sticky;top:0;z-index:2;background:var(--panel2);color:var(--mut);font-weight:600;padding:10px 9px;text-align:center;cursor:pointer;user-select:none;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:-.02em}
 td.l{text-align:left}th.on{color:var(--acc)}
 th:first-child,td:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}th:first-child{z-index:3;background:var(--panel2)}
-td{padding:8px 9px;border-bottom:1px solid #272b3480;text-align:right;font-family:'IBM Plex Mono','IBM Plex Sans KR',ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:12.5px}
-td.l,td.name{font-family:'IBM Plex Sans KR',Pretendard,sans-serif;font-size:13px}
+td{padding:8px 9px;border-bottom:1px solid #272b3480;text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12.5px}
+td.l,td.name{font-family:var(--sans);font-size:13px;letter-spacing:-.02em}/* 12-21 기기 글꼴은 옛 웹 글꼴보다 3%쯤 넓다 — 맞춰 둔 열 너비에서 머리글·종목명이 안 잘리게 글자 사이를 살짝 좁힘(th 도 같음) */
 tr:hover td{background:#ffffff08}tr.sel td{background:var(--selbg)}
 /* 고정된 첫 칸(종목명)은 반투명 배경이면 옆으로 밀린 칸의 글자가 비친다 — 누른 줄(hover)에서도 불투명하게(2026-10-02 사용자 신고) */
 tr:hover td:first-child{background:linear-gradient(#ffffff08,#ffffff08),var(--panel)}
@@ -452,8 +449,8 @@ button.prim{background:var(--acc);border:1px solid var(--acc);color:#0a0b0e;font
 .tag.pri{border:1px solid rgba(255,210,63,.45);background:rgba(255,210,63,.1)}
 /* ════ 2026-10-24 디자인 개편 (사용자 "전체 다 적용" — 캔버스 'kospi 사이트 전체 컨셉') ════
    기능·배치와 예전 요청(실시간은 점 하나 · 폰에서 제목 숨김 · 국면 칩은 레일 등)은 그대로 두고 겉모습만 덮어쓴다.
-   강조 = 호박 주황 · 오르면 빨강 / 내리면 파랑 · 미장 청록 · 코스닥 연보라 · 글꼴 IBM Plex · 모서리 둥글게.
-   되돌리려면 이 칸을 지우고 글꼴 이름(IBM Plex ↔ Noto Sans KR·JetBrains Mono)과 --selbg 를 되돌리면 된다. */
+   강조 = 호박 주황 · 오르면 빨강 / 내리면 파랑 · 미장 청록 · 코스닥 연보라 · 모서리 둥글게.
+   되돌리려면 이 칸을 지우고 --selbg 를 되돌리면 된다. (12-21 글꼴은 기기 기본 글꼴로 바꿈 — :root 의 --sans·--mono 두 줄) */
 :root{--bg:#0B0D12;--panel:#12151C;--panel2:#181C25;--line:#242A35;--txt:#E8ECF2;--mut:#A0A8B6;--dim:#7A8394;--faint:#5E6676;
   --acc:#F5A524;--acc2:#F5C26B;--up:#FF6166;--dn:#5B9BFF;--ind:#B79CFF;--usc:#34D3C0;
   --org:#62D394;--bth:#B5D86A;--frg:#F08BD3;/* 11-10: 개편 때 빠져 Tailwind 기본값(34d399·4ade80·e879f9)으로 남던 셋 — 기관·완료 / 공통(A) 규칙 / 외국인 */
@@ -472,13 +469,13 @@ header h1 svg{flex:none}
 .fac-link:hover{border-color:var(--acc);color:var(--acc2)}
 /* 2026-11-17 스마일지수(사용자) — 11-19 사용자: 기본을 -1억 → 0원. 0원 = 0점 · +5천만 = 50점 · +1억 = 100점. 실제 돈으로 사고판 것만(가상 뺌), 11-17 뒤 */
 .smile{display:inline-flex;align-items:center;gap:5px;flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:999px;color:var(--txt);padding:5px 8px;font:inherit;font-size:13px;cursor:pointer}
-.smile .sf{font-size:17px;line-height:1}.smile b{font-family:'IBM Plex Mono',monospace;font-weight:600}
+.smile .sf{font-size:17px;line-height:1}.smile b{font-family:var(--mono);font-weight:600}
 .smile:hover{border-color:var(--acc)}
 #smilepop{position:fixed;z-index:60;top:58px;left:12px;width:min(330px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.5);display:none}
 #smilepop.on{display:block}
 #smilepop .big{display:flex;align-items:center;gap:12px;margin-bottom:10px}
 #smilepop .big .f{font-size:44px;line-height:1}
-#smilepop .big .n{font-family:'IBM Plex Mono',monospace;font-size:30px;font-weight:700}
+#smilepop .big .n{font-family:var(--mono);font-size:30px;font-weight:700}
 #smilepop .big .n small{font-size:13px;color:var(--mut);font-weight:400}
 #smilepop .bar{position:relative;height:10px;background:var(--panel2);border:1px solid var(--line);border-radius:99px;margin:6px 0 4px}
 #smilepop .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#5B9BFF,#F5A524,#34D3C0)}
@@ -554,19 +551,19 @@ header h1 svg{flex:none}
 .dtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .dtile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .dtile .l{font-size:12px;color:var(--mut)}
-.dtile .v{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtile .v{font-family:var(--mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dtile .s{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cgh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
 .cgh i{width:8px;height:8px;border-radius:50%;background:var(--acc);flex:none}
 .cgh.us i{background:var(--usc)}
 .cgh b{font-size:16px;font-weight:600}
-.cgh span{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;color:var(--mut);font-size:13px}
+.cgh span{font-family:var(--mono);color:var(--mut);font-size:13px}
 .cgh small{color:var(--dim);font-size:12px}
 @media(max-width:900px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dtile{padding:10px 12px}.dtile .v{font-size:17px}}
 /* 데이 하루 흐름 */
 .dflow{display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr));gap:8px;list-style:none;margin:0;padding:0}
 .dflow li{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.dflow li b{font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-size:15px;display:flex;align-items:center;gap:7px}
+.dflow li b{font-family:var(--mono);font-size:15px;display:flex;align-items:center;gap:7px}
 .dflow li b i{width:8px;height:8px;border-radius:50%;background:#3A4150}
 .dflow li span{font-size:12.5px;font-weight:600}
 .dflow li small{font-size:11.5px;color:var(--mut);line-height:1.45}
@@ -584,7 +581,7 @@ header h1 svg{flex:none}
 .dchip.on,.dchip.kq.on,.dchip.bo.on,.dchip.us.on,.dchip.grp.on{background:var(--selbg);border-color:var(--acc)}
 .dstat{gap:10px;padding:10px 0 2px;font-size:14px}
 .dstat>span:not(.k){display:flex;align-items:baseline;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px;white-space:nowrap}   /* 이름표·숫자 한 줄(10-24 요청) */
-.dstat>span:not(.k)>.k{font-size:11px;font-family:'IBM Plex Sans KR',sans-serif;margin:0}
+.dstat>span:not(.k)>.k{font-size:11px;font-family:var(--sans);margin:0}
 .dstat>b{align-self:center;font-size:14px;margin-right:4px}
 /* 폰은 칸 테두리 없이 촘촘하게 — 칸으로 두면 세 줄을 먹는다(10-24 신고) */
 @media(max-width:900px){.dstat{gap:4px 12px;font-size:12.5px;padding:8px 0 2px}
@@ -598,11 +595,11 @@ header h1 svg{flex:none}
 .dseg button:first-child,.dq button:first-child{border-radius:8px 0 0 8px}
 .dseg button:last-child,.dq button:last-child{border-radius:0 8px 8px 0}
 .dper input[type=date]{border-radius:8px}
-.dper input.dpn{flex:0 0 auto;width:72px;padding:6px 8px;font-size:12px;border-radius:8px;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;color-scheme:dark}
+.dper input.dpn{flex:0 0 auto;width:72px;padding:6px 8px;font-size:12px;border-radius:8px;font-family:var(--mono);color-scheme:dark}
 /* 기간 — 같은 기간 지수와 내 성적을 막대로 */
 .didx{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px 2px 4px;font-size:12.5px}
 .dbar{display:grid;grid-template-columns:150px minmax(0,1fr) 76px;align-items:center;gap:12px}
-.dbar .dl{color:var(--txt);font-family:'IBM Plex Sans KR',sans-serif}
+.dbar .dl{color:var(--txt);font-family:var(--sans)}
 .dbar.me .dl{color:var(--acc2);font-weight:700}
 .dbar .dt{height:9px;border-radius:5px;background:var(--hi);overflow:hidden}
 .dbar .dt i{display:block;height:100%;border-radius:5px;background:#7A3B3E}
@@ -1678,8 +1675,8 @@ function renderCards(rows){
           <div style="color:var(--mut);font-size:12px">${mkNm}${r.up?' · '+r.up:''}${r.cap?' · 시총 '+(r.cap>=10000?(r.cap/10000).toFixed(1)+'조':fmt(r.cap)+'억'):''}</div>
         </div>
         <div style="text-align:right;flex:none">
-          <div class="n" style="font-size:23px;font-weight:700;line-height:1.1;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace">${r.mk==='US'?'$'+(r.close!=null?r.close.toFixed(2):''):fmt(r.close)}<span style="font-size:13px;color:var(--mut);font-weight:500">${r.mk==='US'?'':'원'}</span></div>
-          <div class="${chp>0?'pos':'neg'}" style="font-size:12px;margin-top:2px;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace">${chp>0?'+':''}${chp.toFixed(1)}%</div>
+          <div class="n" style="font-size:23px;font-weight:700;line-height:1.1;font-family:var(--mono)">${r.mk==='US'?'$'+(r.close!=null?r.close.toFixed(2):''):fmt(r.close)}<span style="font-size:13px;color:var(--mut);font-weight:500">${r.mk==='US'?'':'원'}</span></div>
+          <div class="${chp>0?'pos':'neg'}" style="font-size:12px;margin-top:2px;font-family:var(--mono)">${chp>0?'+':''}${chp.toFixed(1)}%</div>
         </div>
       </div>
       <div><div class="why">${whyCells(r,f)}</div></div>

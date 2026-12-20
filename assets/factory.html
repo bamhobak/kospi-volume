@@ -2,17 +2,15 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>규칙 후보</title>
 <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <script src="sb.js"></script>
 <!-- 규칙 공장 후보 페이지(2026-10-10 사용자: "규칙 후보군 한 번에 볼 수 있게, 언제든"). 밤 작업(research/factory/board.py)이 Supabase '__factory__' 에 쓴다.
      2026-11-16 사용자 "너무 길게 나열 … 사람이 보기 편하게 정리": 칸마다 한 줄 요약으로 접고(누르면 펼침), 긴 설명 글은 한 문장으로, 표는 꼭 볼 칸만.
      [갭하락] 하루 위 3개 그림자(H0362) 칸은 11-12 중단·11-16 예약 작업 삭제로 뺌. -->
 <style>
-:root{--bg:#0B0D12;--panel:#12151C;--panel2:#181C25;--line:#242A35;--txt:#E8ECF2;--mut:#A0A8B6;--dim:#7A8394;--acc:#F5A524;--up:#FF6166;--dn:#5B9BFF;--ind:#F5C26B;--ok:#34D3C0}
+:root{--sans:-apple-system,BlinkMacSystemFont,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Consolas,"Roboto Mono",Menlo,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",monospace;--bg:#0B0D12;--panel:#12151C;--panel2:#181C25;--line:#242A35;--txt:#E8ECF2;--mut:#A0A8B6;--dim:#7A8394;--acc:#F5A524;--up:#FF6166;--dn:#5B9BFF;--ind:#F5C26B;--ok:#34D3C0}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font-family:'IBM Plex Sans KR',Pretendard,-apple-system,"Malgun Gothic",sans-serif;font-size:13.5px;line-height:1.55}
-.mono{font-family:'IBM Plex Mono','IBM Plex Sans KR',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13.5px;line-height:1.55}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--bg);flex-wrap:wrap}
 header h1{font-size:20px;margin:0;font-weight:700;display:flex;align-items:center;gap:8px}
 header a{color:var(--txt);text-decoration:none;border:1px solid var(--line);padding:8px 14px;background:var(--panel);border-radius:8px;font-size:12.5px}
@@ -20,7 +18,7 @@ header a:hover{border-color:var(--acc);color:var(--ind)}
 header .up{margin-left:auto;color:var(--mut);font-size:12px}
 main{max-width:920px;margin:0 auto;padding:16px 16px 70px}
 .chips{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--mut);font-size:12.5px;margin:2px 2px 14px}
-.chips b{color:var(--txt);font-family:'IBM Plex Mono',monospace;font-weight:600}
+.chips b{color:var(--txt);font-family:var(--mono);font-weight:600}
 details.sec{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;overflow:hidden;scroll-margin-top:70px}
 details.sec>summary{display:flex;align-items:center;gap:10px;padding:12px 16px;cursor:pointer;list-style:none}
 details.sec>summary::-webkit-details-marker,details.more>summary::-webkit-details-marker{display:none}
@@ -70,7 +68,7 @@ td.clip.on{white-space:normal;min-width:240px;word-break:keep-all}
 .cbar{position:relative;height:8px;border-radius:99px;background:rgba(160,168,182,.16);overflow:hidden;margin:7px 0}
 .cbar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:#5B9BFF}.cbar i.ex{background:rgba(91,155,255,.35)}
 .cbar s{position:absolute;top:-2px;bottom:-2px;width:2px;background:#F5C26B}
-.gl{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12.5px;color:var(--mut)}.gl b{color:var(--txt);font-family:'IBM Plex Mono',monospace;font-weight:600}
+.gl{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12.5px;color:var(--mut)}.gl b{color:var(--txt);font-family:var(--mono);font-weight:600}
 @media (max-width:640px){header{padding:10px 12px}main{padding:12px 12px 70px}
   details.sec>summary{flex-wrap:wrap;gap:4px 10px}.s{flex-basis:100%;order:3;margin-left:20px}.w{margin-left:auto}td.clip{max-width:200px}.kpis{grid-template-columns:1fr 1fr}}
 </style></head><body>
