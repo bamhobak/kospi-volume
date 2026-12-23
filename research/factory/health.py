@@ -23,6 +23,12 @@ HCSV = HD / "health.csv"
 TASKS = ["Morning", "Close", "Evening", "Night"]
 REC_START = "20261012"        # 장전·마감 녹화·전이표 첫 실전일(10-09 한글날 휴장) — 그 전 날짜는 녹화 점검 안 함
 FAC_START = "20261008"        # 공장 저녁 작업(정답지·매일 일봉) 첫날 — 그 전 날짜는 저녁 점검 안 함
+def _kis_few(l):
+    """12-23 점검 의사: 'KIS 예상체결 084035 792종목(실패 1)' 처럼 몇 종목(5% 이하)만 빠진 회차는 정상 — 한 종목 응답 실패로 알림이 나가던 헛경보."""
+    m = re.search(r"KIS 예상체결 \S+ (\d+)종목\(실패 (\d+)\)", l)
+    return bool(m) and int(m[2]) <= 0.05 * (int(m[1]) + int(m[2]))
+
+
 def _late_open():
     """collect_m1.LATE_OPEN(수능일 등 10:00 개장 날) — 그날 NXT 장전은 시간이 달라 08시대 녹화엔 체결이 없다(헛경보 막기)."""
     try:
@@ -236,6 +242,7 @@ def check():
     # 11-30 점검 의사: 어제 점검에서 이미 알린 실패 줄을 오늘 또 세던 헛경보 — 마지막 점검 줄 뒤만 본다
     last_chk = max((i for i, l in enumerate(lg) if "점검: 문제" in l), default=-1)
     fails = [l for l in lg[last_chk + 1:] if l[:10].replace("-", "") in (today, y1) and "실패" in l and "자막 실패" not in l and "검색 실패" not in l and "실패" in re.sub(r"실패 0(?!\d)", "", l) and "해외 수집 실패" not in l and "판독관이 막음" not in l]   # 11-15 "(실패 0)" 은 성공 기록 · 11-24 "중 실패 0 ·"(장중 추정 수급)도 성공 기록
+    fails = [l for l in fails if not _kis_few(l)]
     if fails: bad("⚠", "공장 로그 실패 %d줄 — 첫 줄: %s" % (len(fails), fails[0][20:160]))
     return today, trading, prev, P, ok
 
