@@ -913,6 +913,14 @@ def left_qty(Lg, pos):
     return float(pos.get("qty") or 0) - sum(float(z["part"]["qty"]) for z in Lg["orders"] if z.get("posId") == pos.get("id") and z.get("part"))
 
 
+def close_buy_live(o, n):
+    """국장 종가 단일가에 낸 주문이 아직 단일가 안에 있나 — 오늘 15:20 뒤에 냈고 낸 지 11분이 안 됐다(15:21 주문이면 15:32 까지).
+    낸 시각부터 재서 장이 한 시간 늦는 날(수능일)도 같다."""
+    try: at = ts(o["at"]).astimezone(KST)
+    except (KeyError, TypeError, ValueError, AttributeError): return False
+    return o.get("date") == n.strftime("%Y%m%d") and at.strftime("%H%M") >= "1520" and 0 <= (n - at).total_seconds() < 660
+
+
 def sync_orders(Lg, save, update, make_pos, since):
     """끝나지 않은 주문을 토스에 물어 맺는다(2026-11-01) — 주문은 나갔는데 프로그램이 결과를 놓친 경우가 가장 큰 구멍이었다.
     체결됐는데 기록이 없으면 포지션·매도를 만들고, 시가가 지났는데 살아 있는 매수는 취소한다. 고친 내용을 줄로 돌려준다."""
@@ -950,6 +958,9 @@ def sync_orders(Lg, save, update, make_pos, since):
         stale = False
         kr = (o.get("mk") or "KR") == "KR"
         past_open = o.get("date") < today or n.strftime("%H%M") >= "0902" if kr else hours(o) >= 0.13
+        # 2026-12-27: 종가 단일가에 낸 국장 매수는 단일가가 끝날 때까지 건드리지 않는다 — 15:21 [단기과열] 종가 매수를 15:24 매도 2차 실행이
+        #   '시가 지난 미체결'로 취소해 5번(12-10·11·15·22·23) 모두 체결 0 이었다. 체결 확인과 남은 몫 취소는 주문을 낸 buyclose 실행이 장 끝난 뒤에 한다
+        if kr and past_open and close_buy_live(o, n): past_open = False
         if side == "BUY" and o["status"] not in DONE and past_open and not o.get("canceled") and not old:
             try:
                 call("POST", "/api/v1/orders/%s/cancel" % o["oid"], acct=True, body={}); o["canceled"] = True
