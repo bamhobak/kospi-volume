@@ -48,17 +48,25 @@ done = {(r[0], r[1]) for r in c.execute("select date,mk,n from done where mode=?
         if not (not r[2] and r[0] >= RECHECK)}
 
 days = [d.strftime("%Y%m%d") for d in pd.bdate_range(pd.Timestamp(FROM), pd.Timestamp(time.strftime("%Y-%m-%d")))]
+# 2026-12-27: 오늘 날짜는 18시 뒤에만 받는다 — 낮에 다시 돌리면 KRX 가 0 이나 덜 된 값을 주는데, insert or ignore 라
+#    한 번 들어간 줄은 저녁에 제대로 된 값이 나와도 안 바뀐다(그날 자료가 그대로 굳는다).
+if time.strftime("%H") < "18": days = [d for d in days if d != time.strftime("%Y%m%d")]
 todo = [(d, mk) for d in days for mk in ("KOSPI", "KOSDAQ") if (d, mk) not in done]
 log.info(f"[{MODE}] 남은 {len(todo):,} (완료 {len(done):,}) · 콜간격 {GAP}s · 예상 {len(todo)*(GAP+0.4)/3600:.1f}h")
-ph = ",".join("?"*(2+len(CN))); n = tot = 0; t0 = time.time()
+ph = ",".join("?"*(2+len(CN))); n = tot = zero = 0; t0 = time.time()
 for d, mk in todo:
     try:
         r = S["fn"](d, mk)
         if r is not None and len(r):
             r = r.reset_index(); tk = r.columns[0]
             rows = [(d, str(x[tk]), *[float(x.get(src, 0) or 0) for _, src in S["cols"]]) for _, x in r.iterrows()]
-            c.executemany(f"insert or ignore into {S['table']} values({ph})", rows); tot += len(rows)
-            c.execute("insert or replace into done values(?,?,?,?)", (MODE, d, mk, len(rows)))
+            # 2026-12-27: 전 종목이 0뿐인 날은 저장하지 않는다 — 휴장일에도 KRX 는 종목 줄을 0으로 채워 준다
+            #    (12-25 밸류에이션 2,728·공매도 거래량 2,775종목이 0으로 들어가 5일·60일 평균을 끌어내렸다). 빈 날로 적어 두면 위 RECHECK 대로 25일 동안 다시 묻는다.
+            if not any(v and v == v for x in rows for v in x[2:]):
+                c.execute("insert or replace into done values(?,?,?,?)", (MODE, d, mk, 0)); zero += 1
+            else:
+                c.executemany(f"insert or ignore into {S['table']} values({ph})", rows); tot += len(rows)
+                c.execute("insert or replace into done values(?,?,?,?)", (MODE, d, mk, len(rows)))
         else:                                   # 휴장일 등 — 빈 날도 완료로 기록
             c.execute("insert or replace into done values(?,?,?,?)", (MODE, d, mk, 0))
     except Exception as e:
@@ -70,4 +78,4 @@ for d, mk in todo:
     time.sleep(GAP)
 c.commit()
 r = c.execute(f"select count(*),count(distinct ticker),min(date),max(date) from {S['table']}").fetchone()
-log.info(f"[{MODE}] 완료 {r[0]:,}행 · {r[1]}종목 · {r[2]}~{r[3]}")
+log.info(f"[{MODE}] 완료 {r[0]:,}행 · {r[1]}종목 · {r[2]}~{r[3]}" + (f" · 0뿐이라 안 넣음 {zero}건(날짜·시장)" if zero else ""))

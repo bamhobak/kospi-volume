@@ -36,6 +36,13 @@ def _q(db, sql):
         c.close()
 
 
+def _live_days(df, cols):
+    """전 종목이 0뿐인 날을 뺀다 — KRX 는 휴장일에도 종목 줄을 0으로 채워 줘서 창고에 평일 휴장일이 0으로 들어 있다(2018~ 141일).
+    그대로 두면 휴장 뒤 며칠 동안 5일·60일 평균이 낮게 나오고, 250줄 전 값(1년 전)이 0에 걸려 비거나 며칠씩 밀린다 (2026-12-27)."""
+    live = df[cols].abs().sum(axis=1).groupby(df["date"]).transform("max") > 0
+    return df[live]
+
+
 def _roll(df, col, n, how="sum"):
     return getattr(df.groupby("ticker", sort=False)[col].rolling(n, min_periods=n), how)().reset_index(level=0, drop=True)
 
@@ -66,7 +73,7 @@ def load_short_balance():
 
 def load_short_volume():
     S = _q("krx_daily.db", "SELECT ticker, date, vol_rto FROM short_volume")
-    S = S.sort_values(["ticker", "date"]).reset_index(drop=True)
+    S = _live_days(S, ["vol_rto"]).sort_values(["ticker", "date"]).reset_index(drop=True)
     out = S[["ticker", "date"]].copy()
     out["sv_rto5"] = _roll(S, "vol_rto", 5, "mean")
     m60 = _roll(S, "vol_rto", 60, "mean")
@@ -76,7 +83,7 @@ def load_short_volume():
 
 def load_fundamental():
     F = _q("krx_daily.db", "SELECT ticker, date, per, pbr, eps, bps, div FROM fundamental")
-    F = F.sort_values(["ticker", "date"]).reset_index(drop=True)
+    F = _live_days(F, ["per", "pbr", "eps", "bps", "div"]).sort_values(["ticker", "date"]).reset_index(drop=True)
     g = F.groupby("ticker", sort=False)
     out = F[["ticker", "date"]].copy()
     out["ey"] = np.where(F.per > 0, 100.0 / F.per, np.nan)            # 이익수익률(%) — 적자는 비움
