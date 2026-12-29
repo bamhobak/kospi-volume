@@ -17,6 +17,9 @@ OUT = BASE / "data" / "valuation.csv"
 arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
 W = int(arg("--workers", "8"))
 MKT = arg("--market", "ALL")
+# 보통 4분. 네이버가 느린 날 76~273분을 끌어 뒤 단계(빌드·배포·알림)가 잡 제한 5시간에 걸려 취소됐다(12-28) — 넘으면 남은 종목은 지난 값
+MAX_MIN = float(arg("--max-min", "15"))
+STOP_AT = float("inf")
 HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Referer": "https://finance.naver.com/"}
 URL = "https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd={}"
 
@@ -38,6 +41,7 @@ def grab(t, key, after=1):
 
 def one(code):
     for attempt in range(3):
+        if time.time() > STOP_AT: return None
         try:
             r = requests.get(URL.format(code), headers=HDR, timeout=25)
             if r.status_code != 200: time.sleep(1); continue
@@ -76,7 +80,7 @@ if __name__ == "__main__":
         except Exception as e:
             log.warning(f"{m} 목록 실패: {str(e)[:60]}")
     log.info(f"밸류에이션 수집 대상 {len(codes):,}종목 · 워커 {W}")
-    rows = []; n = 0; t0 = time.time()
+    rows = []; n = 0; t0 = time.time(); STOP_AT = t0 + MAX_MIN * 60
     with ThreadPoolExecutor(W) as ex:
         fut = {ex.submit(one, c): (c, mk) for c, mk in codes}
         for f in as_completed(fut):
@@ -88,6 +92,7 @@ if __name__ == "__main__":
                 el = time.time() - t0
                 log.info(f"{n}/{len(codes)} · 성공 {len(rows)} ({el:.0f}s, 남은 {el/n*(len(codes)-n)/60:.0f}분)")
     COLS = ["ticker", "market", "per", "pbr", "pcr", "upjong_per", "ev_ebitda", "eps", "bps", "div_yield"]
+    if time.time() > STOP_AT: log.warning(f"{MAX_MIN:g}분 넘어 수집 멈춤")
     kept = carry(rows, codes, old)
     if kept: log.warning(f"못 받은 {len(kept):,}종목은 지난 값 유지 (이번에 받은 것 {len(rows):,})")
     rows += kept
